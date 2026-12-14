@@ -81,13 +81,14 @@ body.mini #big{left:50%;top:78px;max-width:calc(100vw - 32px)}
 #big .mv .num{color:#ffb38f;font-size:64px}
 #big .mv.stay{color:var(--stone);font-size:40px}
 #big .cum{font-size:18px;color:#e9dccf;margin-top:6px}
+#big .mv.fin .num{font-size:76px}
 #big.pop{animation:pop .45s ease-out}
 body.clean #big.pop{animation:none}
 @keyframes pop{0%{transform:translateX(-50%) scale(.86);opacity:.2}100%{transform:translateX(-50%) scale(1);opacity:1}}
 @media (max-width:720px){
   #panel{top:auto;height:48vh;bottom:8px;left:8px;width:calc(100vw - 16px)}
   #big{left:50%;max-width:calc(100vw - 16px);top:8px;padding:8px 14px 10px}
-  #big .scn{font-size:16px} #big .scn em{font-size:20px} #big .mv{font-size:28px} #big .mv .num{font-size:34px} #big .mv.stay{font-size:22px} #big .cum{font-size:13px}
+  #big .scn{font-size:16px} #big .scn em{font-size:20px} #big .mv{font-size:28px} #big .mv .num{font-size:34px} #big .mv.stay{font-size:22px} #big .mv.fin .num{font-size:40px} #big .cum{font-size:13px}
   #mini{top:auto;bottom:8px}
 }
 </style>
@@ -370,10 +371,10 @@ function poseFig(gait, dt){
 // ---------- 軌跡 ----------
 let J = null;           // 目前座位的資料
 let tl = [];            // 時間軸：每段 {i, t0, tMove, tEnd, from, to}
-let T = 0, TEND = 0, playing = true, speed = 1;
+let T = 0, TEND = 0, TFIN = 0, playing = true, speed = 1;
 const pathGroup = new THREE.Group(); scene.add(pathGroup);
 const WALK = 4.0;       // 動畫步速（公尺／秒，約實際 3 倍，示意）
-const DWELL = 1.1, DWELL0 = 0.6;
+const DWELL = 1.1, DWELL0 = 0.6, FINALE = 3; // FINALE：走完最後一段後，大字顯示整場總距離的秒數
 const lerpColor = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
 
 function ribbon(a, b, w, y, color){
@@ -417,7 +418,7 @@ function load(seatId, data){
   segs.forEach((s, i) => { const from = i ? pts[i-1] : pts[0], to = pts[i];
     const L = Math.hypot(to[0]-from[0], to[1]-from[1]) * MPU, dur = i && L > 0.05 ? Math.max(s.m, L) / WALK : 0;
     const t0 = t; t += dur; const tMove = t; t += s.m > 0 || i === 0 ? DWELL : DWELL0; tl.push({ i, t0, tMove, tEnd:t, from, to }); });
-  TEND = t; T = 0; playing = true; $('#play').textContent = '⏸ 暫停';
+  TFIN = t; TEND = t + FINALE; T = 0; playing = true; $('#play').textContent = '⏸ 暫停';
   // 衣色：台南 A/B 座位照入場資料的白／藍
   const c = J.src === 'db' ? CELL.get(seatId) : null; fig.coat.color.set(c && c.costume === '白' ? C.cream : C.blueCoat);
   // 面板
@@ -446,7 +447,7 @@ function frameAll(){
 }
 
 let curI = -1, bigI = -1;
-function setCurrent(i, moving){
+function setCurrent(i, moving, fin){
   if (i !== curI) {
     curI = i; showScene(J.segs[i]);
     for (const li of document.querySelectorAll('#segs li')) li.classList.toggle('on', +li.dataset.i === i);
@@ -456,6 +457,15 @@ function setCurrent(i, moving){
   }
   const s = J.segs[i], cum = J.segs.slice(0, i + 1).reduce((a, x) => a + x.m, 0);
   fig.tagEl.textContent = `第 ${s.seq} 段`;
+  if (fin) {
+    if (bigI !== 'fin') { bigI = 'fin'; const big = $('#big');
+      big.innerHTML = `<div class="scn">走完全場</div><div class="mv fin">總移動距離 <span class="num">${J.totalM.toFixed(1)}</span> m</div><div class="cum">換位 ${J.moves} 次　·　共 ${J.segs.length} 段</div>`;
+      big.classList.remove('pop'); void big.offsetWidth; big.classList.add('pop');
+      for (const r of Object.values(J.ribbons)) { r.material.color.copy(r.userData.base); r.material.opacity = .95; }
+      $('#now').innerHTML = `走完全場　總移動距離 <b>${J.totalM.toFixed(1)} m</b>　· 換位 ${J.moves} 次`; }
+    return;
+  }
+  if (bigI === 'fin') { bigI = -1; curI = -1; }
   if (i !== bigI) { bigI = i; const big = $('#big');
     const mv = i === 0 ? '<div class="mv stay">起點：自己的座位</div>' : s.m > 0 ? `<div class="mv">往${esc(s.dir)}走 <span class="num">${s.m.toFixed(1)}</span> m</div>` : '<div class="mv stay">原地不動</div>';
     big.innerHTML = `<div class="scn">第 ${s.seq} 段 →<em>${esc(s.name)}</em></div>${mv}<div class="cum">累計 ${cum.toFixed(1)} / ${J.totalM.toFixed(1)} m${s.core || s.ring ? `　·　地標 ${esc(s.core)}心${esc(s.ring)}環` : ''}</div>`;
@@ -474,8 +484,15 @@ function placeAt(t, dt){
   fig.g.rotation.y = fig.yaw;
   poseFig(moving && playing ? 1 : 0, dt);
   if (!moving) { fig.legL.rotation.x = fig.legR.rotation.x = fig.armL.rotation.x = fig.armR.rotation.x = 0; fig.inner.position.y = 0; }
-  setCurrent(e.i, moving);
-  if ($('#follow').checked) { const tg = new THREE.Vector3(x, 0, z), d = tg.clone().sub(controls.target).multiplyScalar(Math.min(1, dt * 2.5));
+  const fin = t >= TFIN;
+  setCurrent(e.i, moving, fin);
+  if (fin) { // 走完：鏡頭慢慢拉遠，看整條路線（路線放在畫面下半，上方留給大字）
+    if (!J.ov) { const xs = J.segs.map(s => s.X), ys = J.segs.map(s => s.Y);
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...ys) + Math.max(...ys)) / 2;
+      const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1.5);
+      J.ov = { tg: new THREE.Vector3(cx - 0.3 - span * 0.45, 0, cz), pos: new THREE.Vector3(cx + span * 1.1 + 1.4, span * 1.15 + 1.4, cz + span * 0.5) }; }
+    const k = Math.min(1, dt * 2); controls.target.lerp(J.ov.tg, k); camera.position.lerp(J.ov.pos, k);
+  } else if ($('#follow').checked) { const tg = new THREE.Vector3(x, 0, z), d = tg.clone().sub(controls.target).multiplyScalar(Math.min(1, dt * 2.5));
     controls.target.add(d); camera.position.add(d); }
 }
 
