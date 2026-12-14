@@ -18,7 +18,7 @@ html,body{margin:0;height:100%}
 body{overflow:hidden;background:radial-gradient(120% 90% at 50% 30%,var(--bg-hi) 0%,var(--bg-lo) 100%) var(--bg-lo);color:var(--text);font-family:var(--font);-webkit-font-smoothing:antialiased}
 #scene{position:fixed;inset:0}
 #scene canvas{display:block}
-#labels{position:fixed;inset:0;pointer-events:none}
+#labels{position:fixed;inset:0;pointer-events:none;z-index:1}
 .lbl{font:600 12px/1.2 var(--font);color:#4b3f39;background:rgba(255,248,244,.82);padding:2px 6px;border-radius:6px;white-space:nowrap}
 .lbl.big{font-size:14px;background:rgba(255,248,244,.6)}
 .stop{font:700 11px/1 var(--mono);color:#fff8f4;background:var(--ink);padding:3px 5px;border-radius:9px;white-space:nowrap;transform:translateY(-14px)}
@@ -60,9 +60,35 @@ details textarea{width:100%;height:90px;margin:6px 0;font:11px var(--mono);borde
 #now{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));padding:10px 16px;border-radius:14px;background:rgba(33,29,29,.86);color:var(--cream);font-size:14px;text-align:center;z-index:2;pointer-events:none}
 #now:empty{display:none}
 #now b{color:var(--yellow)}
+#hdr{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#fold{padding:4px 10px;font-size:12px;background:#fff;color:var(--ink);border:1px solid var(--line)}
+#mini{position:fixed;top:12px;left:12px;display:none;align-items:center;gap:10px;padding:8px 10px 8px 14px;background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid #fff;border-radius:14px;box-shadow:var(--shadow);z-index:2;font-size:15px}
+#mini b{font-size:17px}
+#mini .mm{font:700 17px var(--mono)}
+#unfold{padding:4px 10px;font-size:12px}
+#mini-warn{font-size:13px;color:var(--accent)}
+#mini-warn[hidden]{display:none}
+body.mini #panel{display:none}
+body.mini #mini{display:flex}
+body.clean #unfold{display:none}
+#now{display:none}
+#big{position:fixed;top:18px;left:calc(50% + 186px);transform:translateX(-50%);width:max-content;max-width:calc(100vw - 420px);padding:14px 26px 16px;border-radius:20px;background:rgba(33,29,29,.88);color:var(--cream);text-align:center;z-index:3;pointer-events:none;box-shadow:0 10px 30px #2a140a40}
+body.mini #big{left:50%;max-width:calc(100vw - 32px)}
+#big:empty{display:none}
+#big .scn{font-size:26px;font-weight:600;line-height:1.3}
+#big .scn em{font-style:normal;color:var(--yellow);font-size:34px;margin-left:8px}
+#big .mv{font-size:52px;font-weight:800;line-height:1.15;margin-top:4px;letter-spacing:.5px}
+#big .mv .num{color:#ffb38f;font-size:64px}
+#big .mv.stay{color:var(--stone);font-size:40px}
+#big .cum{font-size:18px;color:#e9dccf;margin-top:6px}
+#big.pop{animation:pop .45s ease-out}
+body.clean #big.pop{animation:none}
+@keyframes pop{0%{transform:translateX(-50%) scale(.86);opacity:.2}100%{transform:translateX(-50%) scale(1);opacity:1}}
 @media (max-width:720px){
   #panel{top:auto;height:48vh;bottom:8px;left:8px;width:calc(100vw - 16px)}
-  #now{bottom:auto;top:10px}
+  #big{left:50%;max-width:calc(100vw - 16px);top:8px;padding:8px 14px 10px}
+  #big .scn{font-size:16px} #big .scn em{font-size:20px} #big .mv{font-size:28px} #big .mv .num{font-size:34px} #big .mv.stay{font-size:22px} #big .cum{font-size:13px}
+  #mini{top:auto;bottom:8px}
 }
 </style>
 </head>
@@ -70,7 +96,7 @@ details textarea{width:100%;height:90px;margin:6px 0;font:11px var(--mono);borde
 <div id="scene"></div>
 <div id="labels"></div>
 <aside id="panel" aria-label="走位軌跡">
-  <h1>我的走位軌跡<small>雛形</small></h1>
+  <div id="hdr"><h1>我的走位軌跡<small>雛形</small></h1><button id="fold" type="button" title="收合面板">收合 ◂</button></div>
   <form id="f"><input id="seat" placeholder="座位「列-排」，例如 5-16；東半場加「東」，例如 東 7-34" autocomplete="off"><button>查詢</button></form>
   <div id="samples" aria-label="已有資料的座位"></div>
   <p id="msg" role="status"></p>
@@ -95,6 +121,8 @@ details textarea{width:100%;height:90px;margin:6px 0;font:11px var(--mono);borde
   <p class="note">總距離是每一段直線距離的加總，算法和 dome-app 走位頁相同（法船 05 兩段照走位頁不顯示）。西一用 dome-app 10/22 的資料；西二、東一、東二只有 8/2 的舊版，僅供概估。小人與動畫速度都是示意，實際依企劃現場指示。</p>
 </aside>
 <div id="now" aria-live="polite"></div>
+<div id="big"></div>
+<div id="mini"><b id="mini-seat"></b><span>總距離 <span class="mm" id="mini-m">–</span> m</span><span>換位 <span class="mm" id="mini-n">–</span> 次</span><span id="mini-warn" hidden>8/2 資料，僅供概估</span><button id="unfold" type="button">展開 ▸</button></div>
 
 <script type="importmap">
 { "imports": {
@@ -359,7 +387,7 @@ function ribbon(a, b, w, y, color){
 function clearGroup(g){ for (const o of [...g.children]) { g.remove(o); o.traverse?.(x => { x.geometry?.dispose(); x.material?.dispose?.(); if (x.element) x.element.remove(); }); } }
 
 function load(seatId, data){
-  J = { seat: seatId, ...data }; curI = -1;
+  J = { seat: seatId, ...data }; curI = -1; bigI = -1;
   clearGroup(pathGroup);
   const segs = J.segs, pts = segs.map(s => [s.X, s.Y]);
   // 地上的線：每一次換位一條，依先後由珊瑚色漸變到藍綠
@@ -394,6 +422,7 @@ function load(seatId, data){
   const c = J.src === 'db' ? CELL.get(seatId) : null; fig.coat.color.set(c && c.costume === '白' ? C.cream : C.blueCoat);
   // 面板
   $('#total').hidden = false; $('#ctl').hidden = false;
+  $('#mini-seat').textContent = /^[東西]/.test(seatId) ? seatId : '西 ' + seatId; $('#mini-m').textContent = J.totalM.toFixed(1); $('#mini-n').textContent = J.moves; $('#mini-warn').hidden = J.src !== 'mirror';
   $('#t-m').textContent = J.totalM.toFixed(1); $('#t-n').textContent = J.moves; $('#t-sub').textContent = `次，共 ${segs.length} 段`;
   let cum = 0;
   $('#segs').innerHTML = segs.map((s, i) => { cum += s.m;
@@ -416,7 +445,7 @@ function frameAll(){
   controls.target.set(cx - 0.3, 0, cz); camera.position.set(cx + span * 0.95 + 1.2, span * 0.9 + 1.1, cz + span * 0.45); controls.update();
 }
 
-let curI = -1;
+let curI = -1, bigI = -1;
 function setCurrent(i, moving){
   if (i !== curI) {
     curI = i; showScene(J.segs[i]);
@@ -427,6 +456,10 @@ function setCurrent(i, moving){
   }
   const s = J.segs[i], cum = J.segs.slice(0, i + 1).reduce((a, x) => a + x.m, 0);
   fig.tagEl.textContent = `第 ${s.seq} 段`;
+  if (i !== bigI) { bigI = i; const big = $('#big');
+    const mv = i === 0 ? '<div class="mv stay">起點：自己的座位</div>' : s.m > 0 ? `<div class="mv">往${esc(s.dir)}走 <span class="num">${s.m.toFixed(1)}</span> m</div>` : '<div class="mv stay">原地不動</div>';
+    big.innerHTML = `<div class="scn">第 ${s.seq} 段 →<em>${esc(s.name)}</em></div>${mv}<div class="cum">累計 ${cum.toFixed(1)} / ${J.totalM.toFixed(1)} m${s.core || s.ring ? `　·　地標 ${esc(s.core)}心${esc(s.ring)}環` : ''}</div>`;
+    big.classList.remove('pop'); void big.offsetWidth; big.classList.add('pop'); }
   $('#now').innerHTML = `第 ${s.seq} 段 <b>${esc(s.name)}</b>　${s.core || s.ring ? `地標 ${esc(s.core)}心${esc(s.ring)}環　` : ''}` + (i === 0 ? '起點：自己的座位' : s.m > 0 ? `${moving ? '正在' : ''}往${esc(s.dir)} ${s.m.toFixed(1)} m` : '原地不動') + `　· 累計 ${cum.toFixed(1)} m`;
 }
 
@@ -470,6 +503,10 @@ $('#f').addEventListener('submit', e => { e.preventDefault(); show($('#seat').va
 $('#play').addEventListener('click', () => { if (T >= TEND) T = 0; playing = !playing; $('#play').textContent = playing ? '⏸ 暫停' : '▶ 播放'; });
 $('#restart').addEventListener('click', () => { T = 0; playing = true; $('#play').textContent = '⏸ 暫停'; frameAll(); });
 $('#spd').addEventListener('change', e => speed = +e.target.value);
+const fold = on => { document.body.classList.toggle('mini', on); const u = new URL(location.href); on ? u.searchParams.set('panel', '0') : u.searchParams.delete('panel'); history.replaceState(null, '', u); };
+$('#fold').addEventListener('click', () => fold(true));
+$('#unfold').addEventListener('click', () => fold(false));
+{ const q = new URL(location.href).searchParams; if (q.get('panel') === '0') document.body.classList.add('mini'); if (q.get('clean') === '1') document.body.classList.add('mini', 'clean'); }
 $('#segs').addEventListener('click', e => { const li = e.target.closest('li'); if (!li) return; const e2 = tl[+li.dataset.i];
   T = e2.t0; playing = true; $('#play').textContent = '⏸ 暫停'; });
 $('#paste-go').addEventListener('click', () => {

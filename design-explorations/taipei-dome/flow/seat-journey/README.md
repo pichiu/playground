@@ -5,6 +5,8 @@
 
 開法：在 `flow/` 資料夾 `python3 -m http.server`，開 `http://localhost:8000/seat-journey/index.html?seat=5-16`。
 
+畫面上方用大字顯示現在換到哪一幕、往哪走幾公尺。左邊面板可以按「收合」縮成一條（網址加 `&panel=0` 一開就收合；`&clean=1` 連「展開」鈕都藏起來，錄影用）。
+
 ## 資料從哪來
 
 | 要的東西 | 來源 |
