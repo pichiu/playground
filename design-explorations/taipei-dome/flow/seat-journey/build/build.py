@@ -27,6 +27,17 @@ def offset_xy(text):
     dfx, dfy = dir_vec(m.group(1)); u = float(m.group(2))/MPU
     return (dfy*u, -dfx*u)   # (X,Y)=(fy,-fx)
 
+CORE = {'紅':'R','綠':'G'}   # dome-app FLOW_CORE_TEXT 反查
+RING = {'藍':'B','白':'W'}   # dome-app FLOW_RING_TEXT 反查
+
+def load_landmarks():
+    """build/landmarks.json（dump-landmarks.ts 產出）→ {幕: [[X,Y,core,ring],…]}；沒有就回 None。"""
+    f = HERE/'landmarks.json'
+    if not f.exists(): return None
+    j = json.load(open(f, encoding='utf-8'))
+    if abs(j['m_per_unit']-MPU)/MPU > 1e-9: raise SystemExit('landmarks.json 的 m_per_unit 與本檔不同')
+    return {code: [[round(m[3],4), round(-m[2],4), m[4], m[5]] for m in sc['marks']] for code, sc in j['scenes'].items()}
+
 def main(out):
     d = json.load(open(SRC, encoding='utf-8'))
     cells = {}
@@ -56,7 +67,7 @@ def main(out):
             if r['stageM']: checks.append({'seat':seat,'seq':int(r['seq']),'stageM':float(r['stageM']),'redrawnStageM':round(st,2)})
             segs.append({'seq':int(r['seq']),'code':r['sceneCode'],'name':r['sceneName'],'cell':r['gateCell'],'offset':r['gateOffset'],
                          'approx':bool(r['approx']),'dir':r['moveDir'],'m':mv,'radial':r['moveRadial'],'stageM':float(r['stageM'] or 0),
-                         'core':r['core'],'ring':r['ring'],'tracks':r['tracks'],'note':r['note'],'X':round(X,4),'Y':round(Y,4)})
+                         'core':r['core'],'ring':r['ring'],'coreCode':CORE.get(r['core']),'ringCode':RING.get(r['ring']),'tracks':r['tracks'],'note':r['note'],'X':round(X,4),'Y':round(Y,4)})
             prev = (X, Y)
         out_seats[seat] = {'segs':segs,'totalM':round(sum(s['m'] for s in segs),1),'moves':sum(1 for s in segs if s['m']>0)}
     m = d['map']
@@ -71,7 +82,9 @@ def main(out):
     meta = {'mPerUnit':MPU,'frame':d['meta']['frame'],'source':'dome-mcp flow_positions（2026-12-14 擷取）＋ entry-animation-v3.1 場地格',
             'checkSummary':{'segMaxDiffM':max(seg_diffs),'segMeanDiffM':round(sum(seg_diffs)/len(seg_diffs),2),
                             'stageMaxDiffM':round(max(st_diffs),2)}}
-    json.dump({'meta':meta,'geo':geo,'seats':out_seats,'checks':checks}, open(out,'w',encoding='utf-8'), ensure_ascii=False, separators=(',',':'))
+    lm = load_landmarks()
+    meta['landmarks'] = 'build/landmarks.json' if lm else None
+    json.dump({'meta':meta,'geo':geo,'seats':out_seats,'checks':checks,'landmarks':lm}, open(out,'w',encoding='utf-8'), ensure_ascii=False, separators=(',',':'))
     print(json.dumps(meta['checkSummary'], ensure_ascii=False))
     for s,v in out_seats.items(): print(s, v['totalM'], 'm', v['moves'], '次')
     worst = sorted([c for c in checks if 'diff' in c], key=lambda c: -abs(c['diff']))[:6]
