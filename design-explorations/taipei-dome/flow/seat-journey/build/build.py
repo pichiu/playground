@@ -7,6 +7,8 @@ dome-app 的 fx/fy 與這裡同一套（舞台圓 r=1）。走位 TSV 不給 fx/
 重建點只用來畫線、讓小人走；兩者的差列在 checks。
 """
 import json, math, sys, pathlib, re
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import formations
 
 HERE = pathlib.Path(__file__).resolve().parent
 SRC = HERE.parent.parent / 'entry-animation-v3.1' / 'data.json'
@@ -29,14 +31,6 @@ def offset_xy(text):
 
 CORE = {'紅':'R','綠':'G'}   # dome-app FLOW_CORE_TEXT 反查
 RING = {'藍':'B','白':'W'}   # dome-app FLOW_RING_TEXT 反查
-
-def load_landmarks():
-    """build/landmarks.json（dump-landmarks.ts 產出）→ {幕: [[X,Y,core,ring],…]}；沒有就回 None。"""
-    f = HERE/'landmarks.json'
-    if not f.exists(): return None
-    j = json.load(open(f, encoding='utf-8'))
-    if abs(j['m_per_unit']-MPU)/MPU > 1e-9: raise SystemExit('landmarks.json 的 m_per_unit 與本檔不同')
-    return {code: [[round(m[3],4), round(-m[2],4), m[4], m[5]] for m in sc['marks']] for code, sc in j['scenes'].items()}
 
 def main(out):
     d = json.load(open(SRC, encoding='utf-8'))
@@ -82,9 +76,20 @@ def main(out):
     meta = {'mPerUnit':MPU,'frame':d['meta']['frame'],'source':'dome-mcp flow_positions（2026-12-14 擷取）＋ entry-animation-v3.1 場地格',
             'checkSummary':{'segMaxDiffM':max(seg_diffs),'segMeanDiffM':round(sum(seg_diffs)/len(seg_diffs),2),
                             'stageMaxDiffM':round(max(st_diffs),2)}}
-    lm = load_landmarks()
-    meta['landmarks'] = 'build/landmarks.json' if lm else None
-    json.dump({'meta':meta,'geo':geo,'seats':out_seats,'checks':checks,'landmarks':lm}, open(out,'w',encoding='utf-8'), ensure_ascii=False, separators=(',',':'))
+    F, gstat = formations.build(MPU)
+    if F:
+        # 用正式 DB 的座標重算 9 個樣本座位，和 flow_positions 的 moveM 逐段比對
+        dd = []
+        for seat, v in out_seats.items():
+            j = formations.journey(F, 'db', 'L|' + seat, MPU)
+            if not j or len(j) != len(v['segs']): raise SystemExit(f'{seat} 用 DB 重算的段數和 flow_positions 不同')
+            for a, b in zip(j, v['segs']):
+                if a[0] != b['code']: raise SystemExit(f'{seat} 第 {b["seq"]} 段場次不同')
+                dd.append(abs(round(a[5], 1) - b['m']))
+                b['X'], b['Y'] = round(a[1], 4), round(a[2], 4)   # 畫線改用 DB 的實際座標（參考格＋偏移只是近似）
+        meta['checkSummary']['dbVsFlowPositionsMaxDiffM'] = round(max(dd), 2)
+        meta['formation'] = {'ground': gstat}
+    json.dump({'meta':meta,'geo':geo,'seats':out_seats,'checks':checks,'formation':F}, open(out,'w',encoding='utf-8'), ensure_ascii=False, separators=(',',':'))
     print(json.dumps(meta['checkSummary'], ensure_ascii=False))
     for s,v in out_seats.items(): print(s, v['totalM'], 'm', v['moves'], '次')
     worst = sorted([c for c in checks if 'diff' in c], key=lambda c: -abs(c['diff']))[:6]

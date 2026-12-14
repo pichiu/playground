@@ -71,11 +71,11 @@ details textarea{width:100%;height:90px;margin:6px 0;font:11px var(--mono);borde
 <div id="labels"></div>
 <aside id="panel" aria-label="走位軌跡">
   <h1>我的走位軌跡<small>雛形</small></h1>
-  <form id="f"><input id="seat" placeholder="座位「列-排」，例如 5-16；東半場加「東」" autocomplete="off"><button>查詢</button></form>
+  <form id="f"><input id="seat" placeholder="座位「列-排」，例如 5-16；東半場加「東」，例如 東 7-34" autocomplete="off"><button>查詢</button></form>
   <div id="samples" aria-label="已有資料的座位"></div>
   <p id="msg" role="status"></p>
   <div id="total" hidden>
-    <div><span>整場總移動距離</span><b id="t-m">–</b><span>公尺（各段 moveM 加總）</span></div>
+    <div><span>整場總移動距離</span><b id="t-m">–</b><span>公尺（各段直線距離加總）</span></div>
     <div><span>換位次數</span><b id="t-n">–</b><span id="t-sub">次，共 – 段</span></div>
   </div>
   <div id="ctl" hidden>
@@ -92,7 +92,7 @@ details textarea{width:100%;height:90px;margin:6px 0;font:11px var(--mono);borde
     <textarea id="paste" placeholder="seq&#9;sceneCode&#9;sceneName&#9;gateCell&#9;gateOffset&#9;…"></textarea>
     <button id="paste-go" class="ghost" type="button">畫出來</button>
   </details>
-  <p class="note">總距離是 dome-app 每段「移動公尺」的加總。地上的線是用參考格加偏移畫的，和各段公尺平均差 0.1 m；標「僅供概估」的段落差可到 2 m。小人與動畫速度都是示意，實際依企劃現場指示。</p>
+  <p class="note">總距離是每一段直線距離的加總，算法和 dome-app 走位頁相同（法船 05 兩段照走位頁不顯示）。西一用 dome-app 10/22 的資料；西二、東一、東二只有 8/2 的舊版，僅供概估。小人與動畫速度都是示意，實際依企劃現場指示。</p>
 </aside>
 <div id="now" aria-live="polite"></div>
 
@@ -123,6 +123,35 @@ function dirVec(t){ if (DIR[t]) return DIR[t]; const m = t.match(/^(甲舞台|�
 function offsetXY(text){ if (!text || text === '就在這一格') return [0,0];
   const m = text.match(/^往(\S+) 約 [\d.]+ 格 · ([\d.]+) m$/); if (!m) return [0,0];
   const v = dirVec(m[1]); if (!v) return [0,0]; const u = +m[2] / MPU; return [v[1]*u, -v[0]*u]; }
+
+// ---------- 全場隊形與每人逐段位置（build/formations.py；Int16 ×1000 打包，與 dome-app flowMapPack 同格式） ----------
+const F = D.formation || null;
+const i16 = b64 => { const s = atob(b64), n = s.length >> 1, o = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let v = s.charCodeAt(2*i) | (s.charCodeAt(2*i+1) << 8); if (v & 0x8000) v -= 0x10000; o[i] = v === -32768 ? NaN : v / 1000; } return o; };
+const decCache = new Map();
+const dec = o => { if (!decCache.has(o)) decCache.set(o, { xs:i16(o.xs), ys:i16(o.ys), cr:o.cr }); return decCache.get(o); };
+const IDX = F ? { db:new Map(F.db.ids.map((k, i) => [k, i])), mirror:new Map(F.mirror.ids.map((k, i) => [k, i])) } : null;
+const CR = c => [[null,'R','G'][(c / 3) | 0], [null,'B','W'][c % 3]];
+const CORE_T = { R:'紅', G:'綠' }, RING_T = { B:'藍', W:'白' };
+// dome-app src/lib/flowMove.ts dirText：dx＝fx 差、dy＝fy 差，門檻 0.28
+function dirText(dx, dy){ const ax = Math.abs(dx), ay = Math.abs(dy), th = 0.28;
+  if (ax < 1e-9 && ay < 1e-9) return '正中'; const v = dy > 0 ? '法師區' : '甲舞台', h = dx > 0 ? '東' : '西';
+  if (ay < ax * th) return h; if (ax < ay * th) return v; return `${v}偏${h}`; }
+// 某座位（"L|5-16"、"R|7-34"）照演出順序取每一段的位置，算直線距離（× m_per_unit）、方位、向內外
+function journeyOf(src, key){
+  if (!F) return null; const S = F[src], i = IDX[src].get(key); if (i == null) return null;
+  const segs = []; let prev = null;
+  for (const [k, code] of S.seq.entries()) {
+    const p = dec(S.pos[code]), X = p.xs[i], Y = p.ys[i]; if (Number.isNaN(X)) return null;
+    const [core, ring] = CR(+p.cr[i]); let m = 0, dir = '', radial = '';
+    if (prev) { const fx0 = -prev[1], fy0 = prev[0], fx1 = -Y, fy1 = X;
+      m = Math.round(Math.hypot(fx1 - fx0, fy1 - fy0) * MPU * 10) / 10; dir = dirText(fx1 - fx0, fy1 - fy0);
+      const ra = Math.hypot(fx0, fy0), rb = Math.hypot(fx1, fy1); radial = Math.abs(rb - ra) < 1e-9 ? '' : rb < ra ? '向內' : '向外'; }
+    segs.push({ seq:k + 1, code, name:S.names[code] || code, X, Y, m, dir, radial, coreCode:core, ringCode:ring, core:CORE_T[core] || '', ring:RING_T[ring] || '' });
+    prev = [X, Y];
+  }
+  return { src, zone: src === 'mirror' ? F.mirror.zone[i] : '西一', segs, totalM: Math.round(segs.reduce((s, x) => s + x.m, 0) * 10) / 10, moves: segs.filter(x => x.m > 0).length };
+}
 
 // 貼上的 TSV → 與 data.json 同形
 function parseTsv(txt){
@@ -238,23 +267,22 @@ function markerTexture(code, core, ring){
 }
 const lmGeo = (() => { const g = new THREE.PlaneGeometry(LM_R*2, LM_R*2); g.rotateX(-Math.PI/2); return g; })();
 const lmMat = tex => new THREE.MeshBasicMaterial({ map:tex, transparent:true, alphaTest:0.05, depthWrite:false });
-// 每一幕一層：有 landmarks（上游全場地標）就畫全場；沒有時基本隊形用場地格位置畫（只有隊形色，沒有個人核心／外環色）
+// 每一幕一層：西一座位用 dome-app 10/22 的全場隊形（db.ground）；只有 8/2 鏡像的座位，地上也用鏡像同一版的隊形
 const layers = new Map();
-function landmarkLayer(code){
-  if (layers.has(code)) return layers.get(code);
-  let marks = D.landmarks?.[code] || null, partial = false;
-  if (!marks && code === '00') { marks = [...D.geo.cells, ...D.geo.east].map(c => [c[1], c[2], null, null]); partial = true; }
+function landmarkLayer(src, code){
+  const key = `${src}|${code}`; if (layers.has(key)) return layers.get(key);
+  const o = F && (src === 'mirror' ? F.mirror.pos[code] : F.db.ground[code]);
   let grp = null;
-  if (marks) {
-    grp = new THREE.Group(); const by = new Map();
-    for (const m of marks) { const k = `${m[2] || ''}|${m[3] || ''}`; if (!by.has(k)) by.set(k, []); by.get(k).push(m); }
+  if (o) {
+    const p = dec(o); grp = new THREE.Group(); const by = new Map();
+    for (let i = 0; i < p.xs.length; i++) { if (Number.isNaN(p.xs[i])) continue; const c = p.cr[i]; if (!by.has(c)) by.set(c, []); by.get(c).push(i); }
     const mt = new THREE.Matrix4();
-    for (const [k, arr] of by) { const [core, ring] = k.split('|');
+    for (const [c, arr] of by) { const [core, ring] = CR(+c);
       const im = new THREE.InstancedMesh(lmGeo, lmMat(markerTexture(code, core, ring)), arr.length);
-      arr.forEach((m, i) => { mt.makeTranslation(m[0], 0.006, m[1]); im.setMatrixAt(i, mt); }); im.renderOrder = 1; grp.add(im); }
+      arr.forEach((i, n) => { mt.makeTranslation(p.xs[i], 0.006, p.ys[i]); im.setMatrixAt(n, mt); }); im.renderOrder = 1; grp.add(im); }
     grp.visible = false; scene.add(grp);
   }
-  const L = { grp, partial }; layers.set(code, L); return L;
+  const L = { grp, stat: src === 'db' ? D.meta.formation?.ground?.[code] : null }; layers.set(key, L); return L;
 }
 // 自己這一段的地標（核心色、外環色取自走位資料），疊在全場那層上面、外面加一圈珊瑚色
 const own = (() => {
@@ -265,16 +293,17 @@ const own = (() => {
 })();
 let shownLayer = null;
 function showScene(seg){
-  const L = landmarkLayer(seg.code);
+  const src = J.src || 'db', L = landmarkLayer(src, seg.code);
   if (shownLayer && shownLayer !== L.grp) shownLayer.visible = false;
   if (L.grp) { L.grp.visible = true; shownLayer = L.grp; } else shownLayer = null;
   baseDots.forEach(b => b.visible = !L.grp);          // 有這一幕的地標時，地上只留地標
   const key = `${seg.code}|${seg.coreCode || ''}|${seg.ringCode || ''}`;
   if (own.key !== key) { own.m.material.map = markerTexture(seg.code, seg.coreCode, seg.ringCode); own.m.material.needsUpdate = true; own.key = key; }
   own.m.position.x = own.halo.position.x = seg.X; own.m.position.z = own.halo.position.z = seg.Y; own.m.visible = own.halo.visible = true;
-  $('#lm-note').textContent = D.landmarks ? '' : L.grp
-    ? '地上是基本隊形全場的地標位置；別人的核心色、外環色還沒載入，只有你的那一枚是完整的。'
-    : '這一幕的全場地標還沒載入，地上先只畫你自己的那一枚。';
+  $('#lm-note').textContent = !L.grp ? '這一幕沒有全場隊形資料，地上只畫你自己的那一枚。'
+    : src === 'mirror' ? '地上的隊形和你的位置都來自 8/2 的上游鏡像。'
+    : L.stat?.none ? `地上是這一幕的全場隊形（dome-app 10/22）。有 ${L.stat.none} 個位置在 8/2 之後改過，看不到核心、外環色，只畫隊形色。`
+    : '地上是這一幕的全場隊形（dome-app 10/22）。';
 }
 
 // ---------- 小人（照 entry-animation-v3.1 diorama 的大頭 chibi 比例，單一個、放大 K 倍好認） ----------
@@ -362,7 +391,7 @@ function load(seatId, data){
     const t0 = t; t += dur; const tMove = t; t += s.m > 0 || i === 0 ? DWELL : DWELL0; tl.push({ i, t0, tMove, tEnd:t, from, to }); });
   TEND = t; T = 0; playing = true; $('#play').textContent = '⏸ 暫停';
   // 衣色：台南 A/B 座位照入場資料的白／藍
-  const c = CELL.get(seatId); fig.coat.color.set(c && c.costume === '白' ? C.cream : C.blueCoat);
+  const c = J.src === 'db' ? CELL.get(seatId) : null; fig.coat.color.set(c && c.costume === '白' ? C.cream : C.blueCoat);
   // 面板
   $('#total').hidden = false; $('#ctl').hidden = false;
   $('#t-m').textContent = J.totalM.toFixed(1); $('#t-n').textContent = J.moves; $('#t-sub').textContent = `次，共 ${segs.length} 段`;
@@ -372,7 +401,7 @@ function load(seatId, data){
     const warn = s.approx ? ' <span class="warn">僅供概估</span>' : s.note ? ` <span class="warn">${esc(s.note)}</span>` : '';
     return `<li data-i="${i}"><span class="n">${s.seq}</span><span class="nm">${esc(s.name)} <small style="color:var(--muted)">${esc(s.code)}</small></span>
       <span class="m${s.m > 0 ? '' : ' zero'}">${i === 0 ? '' : s.m.toFixed(1) + ' m'}</span>
-      <span class="sub">參考格 ${esc(s.cell)} ${s.offset && s.offset !== '就在這一格' ? '· ' + esc(s.offset) : ''} · ${mv}${warn}</span></li>`; }).join('');
+      <span class="sub">${s.cell ? `參考格 ${esc(s.cell)} ${s.offset && s.offset !== '就在這一格' ? '· ' + esc(s.offset) + ' ' : ''}· ` : ''}${mv}${warn}</span></li>`; }).join('');
   for (const b of document.querySelectorAll('#samples button')) b.setAttribute('aria-pressed', b.dataset.seat === seatId);
   $('#seat').value = seatId;
   const u = new URL(location.href); u.searchParams.set('seat', seatId); history.replaceState(null, '', u);
@@ -423,22 +452,19 @@ function show(raw){
   let side = '';
   const sm = seat.match(/^(東|西|E|W|R|L)(.*)$/i); if (sm) { side = /^(東|E|R)$/i.test(sm[1]) ? '東' : '西'; seat = sm[2]; }
   $('#msg').textContent = ''; homeMark.ring.visible = false; own.m.visible = own.halo.visible = false;
-  if (side !== '東' && D.seats[seat]) { load(seat, D.seats[seat]); return; }
+  if (side !== '東' && D.seats[seat]) { load(seat, { src:'db', ...D.seats[seat] }); return; }
   if (!/^\d+-\d+$/.test(seat)) { $('#msg').textContent = '請輸入「列-排」，例如 5-16；東半場的座位前面加「東」，例如 東 7-34。'; return; }
-  const east = EAST.get(seat), west = CELL.get(seat), wz = D.geo.westZone[seat] || (west ? '西一' : '');
-  const pin = (p, text) => { homeMark.ring.position.set(p.X, 0.016, p.Y); homeMark.ring.visible = true; homeMark.el.textContent = text;
-    controls.target.set(p.X, 0, p.Y); camera.position.set(p.X - 2, 4, p.Y + 3.5); controls.update(); };
-  if (side === '東' || (!west && east)) {
-    if (!east) { $('#msg').textContent = `東半場沒有 ${seat} 這一格，請再確認座位碼。`; return; }
-    pin(east, `東 ${seat}`);
-    $('#msg').textContent = `東 ${seat} 在${east.zone}，地上標的是它在基本隊形的位置。走位資料目前只有西一，所以還算不出這個座位的總距離和軌跡。如果這位夥伴現場是頂一個西一座位，輸入那個西一座位就能看。`;
-    return;
+  const old = j => `位置來自 8/2 的上游鏡像（dome-app 只匯入西一），演出順序照 10/22${F.mirror.skipped.length ? `，少了 ${F.mirror.skipped.map(c => c + ' ' + (F.db.names[c] || '')).join('、')} 這一段` : ''}。之後上游可能還改過，總距離僅供概估。`;
+  if (side !== '東') {
+    const w = journeyOf('db', 'L|' + seat); if (w) { load(seat, w); return; }
+    const w2 = journeyOf('mirror', 'L|' + seat); if (w2) { load('西 ' + seat, w2); $('#msg').textContent = `西 ${seat} 在${w2.zone}。` + old(w2); return; }
+    if (side === '西') { $('#msg').textContent = `西半場沒有 ${seat} 這個座位，請再確認列和排。`; return; }
   }
-  if (west && wz !== '西一') { pin(west, `西 ${seat}`); $('#msg').textContent = `西 ${seat} 在${wz}，走位資料目前只有西一，還算不出軌跡。`; return; }
-  if (west) { pin(west, seat); }
-  $('#msg').textContent = `雛形還沒有 ${seat} 的資料。可以先在下方貼上這個座位的走位查詢結果；全部座位要等 dome-app 開一支 JSON 端點。`;
+  const e = journeyOf('mirror', 'R|' + seat);
+  if (e) { load('東 ' + seat, e); $('#msg').textContent = `東 ${seat} 在${e.zone}。` + old(e); return; }
+  $('#msg').textContent = `找不到 ${side}${seat} 這個座位，請再確認列和排；東半場的座位前面加「東」。`;
 }
-$('#samples').innerHTML = Object.keys(D.seats).map(s => `<button type="button" data-seat="${s}">${s}</button>`).join('');
+$('#samples').innerHTML = [...Object.keys(D.seats), '東 7-34', '東 7-30', '東 7-51'].map(s => `<button type="button" data-seat="${s}">${s}</button>`).join('');
 $('#samples').addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.seat); });
 $('#f').addEventListener('submit', e => { e.preventDefault(); show($('#seat').value); });
 $('#play').addEventListener('click', () => { if (T >= TEND) T = 0; playing = !playing; $('#play').textContent = playing ? '⏸ 暫停' : '▶ 播放'; });
