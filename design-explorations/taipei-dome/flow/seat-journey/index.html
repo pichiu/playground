@@ -84,16 +84,21 @@ body.mini #big{left:50%;top:78px;max-width:calc(100vw - 32px)}
 #big .mv.fin .num{font-size:76px}
 #big.pop{animation:pop .45s ease-out}
 body.clean #big.pop{animation:none}
-/* cap=tl：大字框改放左上角，取代小資訊列 */
-body.captl #mini{display:none!important}
-body.captl #big{left:14px;top:14px;transform:none;max-width:min(560px,calc(100vw - 28px));text-align:left;padding:12px 20px 14px}
-body.captl #big.pop{animation:none}
-body.captl #big .hd{font-size:15px;color:#e9dccf;margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid #ffffff2e}
-body.captl #big .hd b{color:var(--cream);font-size:17px;margin-right:6px}
-body.captl #big .hd .w{color:#ffb38f;margin-left:6px}
-body.captl #big .scn{font-size:22px} body.captl #big .scn em{font-size:28px}
-body.captl #big .mv{font-size:40px} body.captl #big .mv .num{font-size:50px} body.captl #big .mv.stay{font-size:32px} body.captl #big .mv.fin .num{font-size:60px}
-body.captl #big .cum{font-size:16px}
+/* cap=tl / cap=tc：大字框放左上角或正中間上方，取代小資訊列 */
+body.capbox #mini{display:none!important}
+body.capbox #big{top:14px;max-width:min(560px,calc(100vw - 28px));padding:12px 20px 14px}
+body.captl #big{left:14px;transform:none;text-align:left}
+body.captc #big{left:50%;transform:translateX(-50%);text-align:center}
+body.capbox #big.pop{animation:none}
+body.capbox #big .hd{font-size:15px;color:#e9dccf;margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid #ffffff2e}
+body.capbox #big .hd b{color:var(--cream);font-size:17px;margin-right:6px}
+body.capbox #big .hd .w{color:#ffb38f;margin-left:6px}
+body.capbox #big .scn{font-size:22px} body.capbox #big .scn em{font-size:28px}
+body.capbox #big .mv{font-size:40px} body.capbox #big .mv .num{font-size:50px} body.capbox #big .mv.stay{font-size:32px} body.capbox #big .mv.fin .num{font-size:60px}
+body.capbox #big .cum{font-size:16px}
+#seattag{display:none;position:fixed;top:14px;left:14px;padding:10px 16px 11px;border-radius:14px;background:rgba(33,29,29,.88);color:var(--cream);text-align:left;z-index:3;pointer-events:none;box-shadow:0 10px 30px #2a140a40}
+#seattag b{display:block;font-size:30px;line-height:1.15}
+body.captc #seattag{display:block}
 @keyframes pop{0%{transform:translateX(-50%) scale(.86);opacity:.2}100%{transform:translateX(-50%) scale(1);opacity:1}}
 @media (max-width:720px){
   #panel{top:auto;height:48vh;bottom:8px;left:8px;width:calc(100vw - 16px)}
@@ -134,6 +139,7 @@ body.captl #big .cum{font-size:16px}
 </aside>
 <div id="now" aria-live="polite"></div>
 <div id="big"></div>
+<div id="seattag"><b id="seattag-id"></b></div>
 <div id="mini"><b id="mini-seat"></b><span>總距離 <span class="mm" id="mini-m">–</span> m</span><span>換位 <span class="mm" id="mini-n">–</span> 次</span><span id="mini-warn" hidden>8/2 資料，僅供概估</span><button id="unfold" type="button">展開 ▸</button></div>
 
 <script type="importmap">
@@ -398,6 +404,7 @@ let tl = [];            // 時間軸：每段 {i, t0, tMove, tEnd, from, to}
 let T = 0, TEND = 0, TFIN = 0, playing = true, speed = 1;
 const pathGroup = new THREE.Group(); scene.add(pathGroup);
 const WALK = 4.0;       // 動畫步速（公尺／秒，約實際 3 倍，示意）
+const CAP_SHIFT = +(new URL(location.href).searchParams.get('shift') ?? 0.2); // cap=tc 時鏡頭往前看多遠（相對鏡頭到地面目標的水平距離）
 const DWELL = 1.1, DWELL0 = 0.6, FINALE = 3, FINALE_DRAW = 4.5; // FINALE：走完最後一段後，大字顯示整場總距離的秒數（邊走邊畫版多留一點時間鳥瞰）
 // 邊走邊畫：路徑不先畫出來，小人走到哪畫到哪，走完才看到完整路徑並切到鳥瞰（網址加 ?draw=1）
 let DRAW = new URL(location.href).searchParams.get('draw') === '1';
@@ -454,6 +461,7 @@ function load(seatId, data){
   const kk = rowM ? Math.ceil(+rowM[1] / 3) : 0; fig.girl.visible = ![1, 2, 17, 18].includes(kk);
   // 面板
   $('#total').hidden = false; $('#ctl').hidden = false;
+  $('#seattag-id').textContent = /^[東西]/.test(seatId) ? seatId : '西 ' + seatId;
   $('#mini-seat').textContent = /^[東西]/.test(seatId) ? seatId : '西 ' + seatId; $('#mini-m').textContent = J.totalM.toFixed(1); $('#mini-n').textContent = J.moves; $('#mini-warn').hidden = J.src !== 'mirror';
   $('#t-m').textContent = J.totalM.toFixed(1); $('#t-n').textContent = J.moves; $('#t-sub').textContent = `次，共 ${segs.length} 段`;
   let cum = 0;
@@ -546,7 +554,10 @@ function placeAt(t, dt){
         ? { tg: new THREE.Vector3(cx - span * 0.2 - 0.2, 0, cz), pos: new THREE.Vector3(cx - span * 0.02, span * 2.15 + 2.4, cz + 0.001) }
         : { tg: new THREE.Vector3(cx - 0.3 - span * 0.45, 0, cz), pos: new THREE.Vector3(cx + span * 1.1 + 1.4, span * 1.15 + 1.4, cz + span * 0.5) }; }
     const k = Math.min(1, dt * 2); controls.target.lerp(J.ov.tg, k); camera.position.lerp(J.ov.pos, k);
-  } else if ($('#follow').checked) { const tg = new THREE.Vector3(x, 0, z), d = tg.clone().sub(controls.target).multiplyScalar(Math.min(1, dt * 2.5));
+  } else if ($('#follow').checked) { const tg = new THREE.Vector3(x, 0, z);
+    if (document.body.classList.contains('captc')) { // 大字在正中上方：鏡頭對準小人前方一點，小人落在畫面偏下，路線避開大字框
+      const f = controls.target.clone().sub(camera.position); f.y = 0; const L = f.length(); if (L > 1e-6) tg.addScaledVector(f, CAP_SHIFT); }
+    const d = tg.clone().sub(controls.target).multiplyScalar(Math.min(1, dt * 2.5));
     controls.target.add(d); camera.position.add(d); }
 }
 
@@ -583,7 +594,7 @@ $('#unfold').addEventListener('click', () => fold(false));
 $('#draw').checked = DRAW;
 $('#draw').addEventListener('change', e => { DRAW = e.target.checked; const u = new URL(location.href); DRAW ? u.searchParams.set('draw', '1') : u.searchParams.delete('draw'); history.replaceState(null, '', u);
   if (J) { J.ov = null; TEND = TFIN + (DRAW ? FINALE_DRAW : FINALE); T = 0; playing = true; $('#play').textContent = '⏸ 暫停'; frameAll(); } });
-{ const q = new URL(location.href).searchParams; if (q.get('panel') === '0') document.body.classList.add('mini'); if (q.get('clean') === '1') document.body.classList.add('mini', 'clean'); if (q.get('cap') === 'tl') document.body.classList.add('captl'); }
+{ const q = new URL(location.href).searchParams; if (q.get('panel') === '0') document.body.classList.add('mini'); if (q.get('clean') === '1') document.body.classList.add('mini', 'clean'); if (['tl', 'tc'].includes(q.get('cap'))) document.body.classList.add('capbox', 'cap' + q.get('cap')); }
 $('#segs').addEventListener('click', e => { const li = e.target.closest('li'); if (!li) return; const e2 = tl[+li.dataset.i];
   T = e2.t0; playing = true; $('#play').textContent = '⏸ 暫停'; });
 $('#paste-go').addEventListener('click', () => {
