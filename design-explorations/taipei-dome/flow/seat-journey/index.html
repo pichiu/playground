@@ -248,6 +248,46 @@ addLines(D.geo.rows, C.line, 0.003, 0.8);
 addLines(D.geo.mid, '#cdb9a6', 0.003);
 addLines(D.geo.stage, C.stage, 0.004);
 addLines([D.geo.field[1]], '#d8c6b4', 0.003);
+
+// ---------- 立體舞台：甲舞台（下段 11 階、台前平台、上段 5 階、主台面）、伸展台、中央平台、主 LED 牆 ----------
+// 外框與高度取自 entry-animation-v3.1 的 3D 模型頁（diorama.html 的 SOLIDS），存成 stage.json；每一級從地面拉到頂面，上一級疊在下一級上
+const STAGE = await fetch('stage.json').then(r => r.ok ? r.json() : null).catch(() => null);
+const stageSolids = [];
+if (STAGE) {
+  const SC = { top:'#f2ebe4', side:'#c9b6a6', step1:'#cfa77d', step2:'#c39b71', stepSide:'#8f6d50', pad:'#c8473a', led:'#3a393f' };
+  const mats = {}, M = (top, side) => mats[top + side] ||= [new THREE.MeshStandardMaterial({ color:top, roughness:.85 }), new THREE.MeshStandardMaterial({ color:side, roughness:.9 })];
+  const counter = {};
+  for (const o of STAGE.solids) {
+    const pts = []; for (let i = 0; i + 1 < o.p.length; i += 2) pts.push([o.p[i], o.p[i+1]]);
+    stageSolids.push({ k:o.k, top:o.top, pts, bb:[Math.min(...pts.map(q => q[0])), Math.min(...pts.map(q => q[1])), Math.max(...pts.map(q => q[0])), Math.max(...pts.map(q => q[1]))] });
+    const n = counter[o.k] = (counter[o.k] || 0) + 1;
+    let y0 = 0, y1 = o.top, mm;
+    if (o.k === 'led') { mm = M(SC.led, '#2c2b30');
+      if (o.top > 1.3 && o.top < 1.4) y0 = 0.147;          // 主 LED 牆：立在主台面上
+      else if (o.top > 1.2 && o.top < 1.3) y0 = 0.38; }     // 側螢幕：腳撐起來
+    else if (o.k === 'pad') mm = M(SC.pad, '#93342b');
+    else if (['landing', 'main', 'ramp'].includes(o.k) || o.k === 'ring' && o.top >= 0.12 && o.top < 0.125) mm = M(SC.top, SC.side);
+    else mm = M(n % 2 ? SC.step1 : SC.step2, SC.stepSide);
+    const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, -y)));
+    const g = new THREE.ExtrudeGeometry(sh, { depth:y1 - y0, bevelEnabled:false, curveSegments:1 }); g.rotateX(-Math.PI / 2); g.translate(0, y0, 0);
+    const mesh = new THREE.Mesh(g, mm); scene.add(mesh);
+  }
+  // LED 牆面：朝東的那一面貼一層暖色漸層（示意，沒有內容）
+  const cv = document.createElement('canvas'); cv.width = 4; cv.height = 64; const cx = cv.getContext('2d'), gr = cx.createLinearGradient(0, 0, 0, 64);
+  gr.addColorStop(0, '#f2b26b'); gr.addColorStop(.55, '#d9776a'); gr.addColorStop(1, '#7d5a8c'); cx.fillStyle = gr; cx.fillRect(0, 0, 4, 64);
+  const ledTex = new THREE.CanvasTexture(cv);
+  for (const wall of STAGE.solids.filter(o => o.k === 'led' && o.top > 1.2 && o.top < 1.4)) { const pts = []; for (let i = 0; i + 1 < wall.p.length; i += 2) pts.push([wall.p[i], wall.p[i+1]]);
+    const half = pts.length / 2, face = pts.slice(0, half);   // 前半是靠舞台那一側（半徑較小）的弧
+    const main = wall.top > 1.3, pos = [], uv = [], y0 = main ? 0.167 : 0.4, y1 = main ? 1.367 : 1.25;
+    for (let i = 0; i + 1 < face.length; i++) { const a = face[i], b = face[i+1];
+      pos.push(a[0] + 0.012, y0, a[1], b[0] + 0.012, y1, b[1], b[0] + 0.012, y0, b[1], a[0] + 0.012, y0, a[1], a[0] + 0.012, y1, a[1], b[0] + 0.012, y1, b[1]);
+      uv.push(0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0); }
+    const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); fg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    scene.add(new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ map:ledTex, side:THREE.DoubleSide }))); }
+}
+// 小人腳下的高度：在伸展台、中央平台、舞台上就站在那一級的頂面
+const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+const stageTopAt = (x, y) => { let h = 0; for (const o of stageSolids) { if (o.k === 'led' || o.top <= h) continue; const b = o.bb; if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue; if (pip(x, y, o.pts)) h = o.top; } return h; };
 // 參考格：西半場每一格一個點（台南的 A/B 座位顏色深一點）
 const cellMesh = (() => {
   const geo = new THREE.CircleGeometry(0.018, 8); geo.rotateX(-Math.PI / 2);
@@ -404,6 +444,16 @@ let tl = [];            // 時間軸：每段 {i, t0, tMove, tEnd, from, to}
 let T = 0, TEND = 0, TFIN = 0, playing = true, speed = 1;
 const pathGroup = new THREE.Group(); scene.add(pathGroup);
 const WALK = 4.0;       // 動畫步速（公尺／秒，約實際 3 倍，示意）
+// &pov=1 第一人稱：鏡頭放在小人眼睛的高度，看前進方向；走完再拉到鳥瞰看整條路線
+// &pov=chase 跟隨：鏡頭跟在小人背後偏上，看得到人在走
+const POVQ = new URL(location.href).searchParams.get('pov'), POV = POVQ === '1' || POVQ === 'chase', CHASE = POVQ === 'chase';
+const POV_EYE = +(new URL(location.href).searchParams.get('eye') ?? 0.26), POV_FOV = CHASE ? 50 : 62;
+if (POV) { camera.fov = POV_FOV; camera.updateProjectionMatrix(); }
+const povBeacon = (() => { const g = new THREE.Group(); // 第一人稱時標出這一段要走到哪：地上光圈＋一根半透明光柱
+  const m = new THREE.MeshBasicMaterial({ color:C.coral, transparent:true, opacity:.38, depthWrite:false });
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 12, 1, true), m); col.position.y = 0.25; g.add(col);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.068, 32), new THREE.MeshBasicMaterial({ color:C.coral, transparent:true, opacity:.9, depthWrite:false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.006; g.add(ring); g.visible = false; scene.add(g); return g; })();
 const CAP_SHIFT = +(new URL(location.href).searchParams.get('shift') ?? 0.2); // cap=tc 時鏡頭往前看多遠（相對鏡頭到地面目標的水平距離）
 const DWELL = 1.1, DWELL0 = 0.6, FINALE = 3, FINALE_DRAW = 4.5; // FINALE：走完最後一段後，大字顯示整場總距離的秒數（邊走邊畫版多留一點時間鳥瞰）
 // 邊走邊畫：路徑不先畫出來，小人走到哪畫到哪，走完才看到完整路徑並切到鳥瞰（網址加 ?draw=1）
@@ -533,7 +583,7 @@ function placeAt(t, dt){
   const e = tl[k], moving = t >= e.t0 && t < e.tMove && e.tMove > e.t0;
   const u = moving ? (t - e.t0) / (e.tMove - e.t0) : (t < e.t0 ? 0 : 1);
   const x = e.from[0] + (e.to[0] - e.from[0]) * u, z = e.from[1] + (e.to[1] - e.from[1]) * u;
-  fig.g.position.set(x, 0, z);
+  fig.g.position.set(x, stageTopAt(x, z), z);
   // 臉朝前進方向；停下來也維持最後一次走的方向。還沒走過之前面向甲舞台（平面 −X）
   { let want = STAGE_YAW;
     for (let j = k; j >= 0; j--) { const q = tl[j], dx = q.to[0] - q.from[0], dz = q.to[1] - q.from[1];
@@ -546,7 +596,20 @@ function placeAt(t, dt){
   setCurrent(e.i, moving, fin);
   revealPath(k, u, fin);
   fig.tagEl.style.visibility = DRAW && fin ? 'hidden' : '';
-  if (fin) { // 走完：鏡頭慢慢拉遠，看整條路線（路線放在畫面下半，上方留給大字）
+  fig.g.visible = !(POV && !CHASE && !fin);
+  if (CHASE) fig.tagEl.style.visibility = 'hidden';
+  if (fin || !POV) povBeacon.visible = false;
+  if (POV) { const f = fin ? 40 : POV_FOV; if (Math.abs(camera.fov - f) > 0.01) { camera.fov += (f - camera.fov) * Math.min(1, dt * 2); camera.updateProjectionMatrix(); } }
+  if (POV && !fin) { // 第一人稱：眼睛高度、看前進方向，走路時頭微微上下
+    const fx = Math.sin(fig.yaw), fz = Math.cos(fig.yaw), bob = fig.inner.position.y * 0.6;
+    if (CHASE) { // 背後偏上、看小人前方；鏡頭位置平滑跟上，轉彎不會一下甩過去
+      const cp = new THREE.Vector3(x - fx * 1.0, 0.62, z - fz * 1.0), tg = new THREE.Vector3(x + fx * 0.7, 0.12, z + fz * 0.7);
+      if (!J.chaseInit) { camera.position.copy(cp); controls.target.copy(tg); J.chaseInit = true; }
+      const kk = Math.min(1, Math.max(dt, 1/60) * 4); camera.position.lerp(cp, kk); controls.target.lerp(tg, kk);
+    } else { camera.position.set(x, POV_EYE + bob, z); controls.target.set(x + fx * 1.3, 0.02, z + fz * 1.3); }
+    { const dd = Math.hypot(e.to[0] - x, e.to[1] - z), op = Math.max(0, Math.min(1, (dd - 0.3) / 0.5)); // 快走到時淡掉，不擋畫面
+      povBeacon.visible = moving && op > 0; if (povBeacon.visible) { povBeacon.position.set(e.to[0], 0, e.to[1]); povBeacon.children[0].material.opacity = .38 * op; povBeacon.children[1].material.opacity = .9 * op; } }
+  } else if (fin) { // 走完：鏡頭慢慢拉遠，看整條路線（路線放在畫面下半，上方留給大字）
     if (!J.ov) { const xs = J.segs.map(s => s.X), ys = J.segs.map(s => s.Y);
       const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...ys) + Math.max(...ys)) / 2;
       const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1.5);
