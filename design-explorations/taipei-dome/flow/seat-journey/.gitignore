@@ -1,3 +1,4 @@
 /build/formation-db.json
 /build/mirror-0802.json
 __pycache__/
+/build/taipei-*.tsv

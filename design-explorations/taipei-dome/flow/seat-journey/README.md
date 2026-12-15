@@ -13,6 +13,7 @@
 |---|---|
 | 西一每個座位每一幕的位置、核心／外環色；每一幕的全場隊形點雲；演出順序 | dome-app 正式 DB 唯讀匯出 `build/formation-db.json`（`flow_seat_marks`、`flow_scene_dots`、`flow_seq_slots`、`flow_scenes`；最後一次上游同步是 10/22） |
 | 西二、東一、東二每個座位每一幕的位置、分區、核心／外環色 | 上游 seat-lookup 的 8/2 本機鏡像，用 dome-app 自己的解析器（`extractBundleText`→`buildBundle`→`normalizeScene`、`zoneOf`）匯出成 `build/mirror-0802.json`（上游版本 `TPL-2026-07-22.28`） |
+| 東側 10-1 五大洲(台灣) 的位置 | 台北 8/23 定位表（東 1-1 到 16-12，999 人，格式「欄-列」，1 格 1 m），存成 `build/taipei-10-1-0823.tsv`（不進 git）。`formations.py` 用同 ID 的 8/2 位置做仿射擬合換成舞台座標（中位殘差約 3 cm），再吸附到 10/22 點雲；189 人和 8/2 不同，最多差 19 m |
 | 9 個樣本座位的曲目、參考格說明 | dome-mcp `flow_positions`，2026-12-14 擷取，`build/samples.tsv` |
 | 場地線稿、台南座位白／藍衣 | `../entry-animation-v3.1/data.json` |
 | 3D 小人比例、步態 | `../entry-animation-v3.1/build/diorama.src.html` 的 FIG 與 GAIT（單一個、放大 2.6 倍） |
@@ -30,7 +31,7 @@ python3 -I build/build.py data.json
 - **距離**：每一段＝前後兩個位置的直線距離 × 7.604 m（舞台圓 r=1），四捨五入到一位小數；**總距離**＝各段加總。方位（甲舞台／法師區／東／西與斜向）、向內／向外的判斷照 dome-app `src/lib/flowMove.ts`。
 - **段落**：照 dome-app 的演出順序 `flow_seq_slots`，並照公開走位頁拿掉法船 05-1、05-2 兩段（`PUBLIC_HIDDEN_FLOW_SEQ_NOS`），共 18 段，和 `flow_positions` 一致。
 - **檢核**：用 DB 座標重算 9 個樣本座位，和 `flow_positions` 的 moveM 逐段比，每段最多差 0.1 m（只是四捨五入），場次與方位都一致（`data.json` 的 `meta.checkSummary.dbVsFlowPositionsMaxDiffM`）。樣本座位地上的線也改用 DB 的精確座標。
-- **東側、西二**：位置用 8/2 鏡像，順序照 10/22；鏡像沒有 09-1 慈誠，這一段跳過，所以是 16 段。西一在兩份資料裡比對過，8/2 與 10/22 的位置幾乎一樣（只有 02 行願千手有 0.4 m 內的微調），但東側之後有沒有改無從確認，頁面一律標「僅供概估」。
+- **東側、西二**：位置用 8/2 鏡像，順序照 10/22；東 1-1 到 16-12 的 10-1 改用台北 8/23 定位表，10-2 還是 8/2；鏡像沒有 09-1 慈誠，這一段跳過，所以是 16 段。西一在兩份資料裡比對過，8/2 與 10/22 的位置幾乎一樣（只有 02 行願千手有 0.4 m 內的微調），但東側之後有沒有改無從確認，頁面一律標「僅供概估」。
 - 小人步速是示意（約 4 m/s 動畫秒），每段停留約 1 秒；小人一律**面向甲舞台**，換位時側走或倒退；鏡頭預設在小人身後往甲舞台看。
 
 ## 地面的地標

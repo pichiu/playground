@@ -1,4 +1,4 @@
-"""全場隊形與每人逐段位置：formation-db.json（dome-app 正式 DB，10/22）＋ mirror-0802.json（8/2 上游鏡像）→ data.json 的 formation。
+"""全場隊形與每人逐段位置：formation-db.json（dome-app 正式 DB，10/22）＋ mirror-0802.json（8/2 上游鏡像）＋ 台北定位表（taipei-*.tsv，有就蓋過鏡像同場位置）→ data.json 的 formation。
 
 兩個輸入檔不進 git（各 1～4 MB），放在 build/ 底下；來源與取得方式見 README。
 座標換成本頁平面圖 (X,Y)=(fy,−fx)，再以 Int16 little-endian（×1000）打包成 base64，與 dome-app flowMapPack 同一種格式。
@@ -35,6 +35,8 @@ def build(mpu):
     db = json.load(open(fdb, encoding='utf-8')); mi = json.load(open(fmi, encoding='utf-8'))
     for j in (db, mi):
         if abs(j['m_per_unit'] - mpu) / mpu > 1e-9: raise SystemExit('m_per_unit 不一致')
+
+    override = apply_taipei(mi, db, mpu)
 
     # 鏡像：每場 5288 個位置，兩側都有
     mi_ids = []; mi_zone = {}
@@ -98,10 +100,43 @@ def build(mpu):
                'seq': db_seq, 'names': names_db, 'ids': db_ids, 'pos': db_pos, 'ground': ground},
         'mirror': {'label': '8/2 上游鏡像', 'version': mi['upstream_version'], 'seq': mi_seq, 'names': names_mi,
                    'ids': mi_ids, 'zone': [mi_zone[k] for k in mi_ids], 'pos': mi_pos, 'skipped': mi_skipped,
-                   'seqNote': '位置是 8/2 版，順序照 10/22'},
+                   'seqNote': '位置是 8/2 版，順序照 10/22', 'override': override},
         'hidden': 'dome-app 公開走位暫不顯示法船（05-1、05-2），這裡照做',
     }
     return formation, gstat
+
+TAIPEI = {'10-1': ('taipei-10-1-0823.tsv', '台北 8/23 定位表')}
+
+def apply_taipei(mi, db, mpu):
+    """台北提供的逐人定位表（格子 col-row，一格 1 m）蓋掉鏡像裡同場次、同編號的位置。
+    換算：用鏡像同場的位置對 col/row 做仿射擬合（反覆剔除 >0.3 m 的已改位置），再吸附到 10/22 全場點雲上最近的點（0.15 m 內）。
+    核心／外環色是位置的地標色，取 8/2 鏡像同一個點的色；找不到就保留原值。"""
+    import numpy as np
+    dots = {r['scene_code']: np.array([unpack_db(r['xs']), unpack_db(r['ys'])]).T for r in db['dots']}
+    info = {}
+    for code, (fname, label) in TAIPEI.items():
+        f = HERE / fname
+        if not f.exists() or code not in mi['scenes']: continue
+        rows = [l.rstrip('\n').split('\t') for l in open(f, encoding='utf-8')][1:]
+        marks = mi['scenes'][code]['marks']; byk = {f"{m[1]}|{m[0]}": m for m in marks}
+        pts = [(byk[f"{s}|{i}"], float(c), float(r)) for s, i, c, r in rows if f"{s}|{i}" in byk]
+        A = np.array([[c, r, 1] for _, c, r in pts]); Y = np.array([[m[3], m[4]] for m, _, _ in pts]); ok = np.ones(len(A), bool)
+        for _ in range(6):
+            coef = np.linalg.lstsq(A[ok], Y[ok], rcond=None)[0]; res = np.linalg.norm(A @ coef - Y, axis=1) * mpu; ok = res < 0.3
+        P = A @ coef; D = dots[code]
+        color = {(round(m[3] * 1000), round(m[4] * 1000)): (m[5], m[6]) for m in marks}
+        moved = []; snapped = 0
+        for (m, _, _), p, r in zip(pts, P, res):
+            dd = np.hypot(*(D - p).T); j = int(dd.argmin())
+            if dd[j] * mpu < 0.15: p = D[j]; snapped += 1
+            if r >= 0.3: moved.append(f"{m[1]}|{m[0]}")
+            k = (round(p[0] * 1000), round(p[1] * 1000))
+            c = next((color[(k[0] + a, k[1] + b)] for a in (0, -1, 1, -2, 2) for b in (0, -1, 1, -2, 2) if (k[0] + a, k[1] + b) in color), (m[5], m[6]))
+            m[3], m[4], m[5], m[6] = float(p[0]), float(p[1]), c[0], c[1]
+        info[code] = {'label': label, 'ids': [f"{m[1]}|{m[0]}" for m, _, _ in pts], 'moved': len(moved),
+                      'fitMedianM': round(float(np.median(res[ok])), 3), 'snapped': snapped}
+        print(f"{code} {label}：{len(pts)} 人蓋過 8/2，其中 {len(moved)} 人位置不同；擬合中位殘差 {info[code]['fitMedianM']} m；吸附到 10/22 點雲 {snapped} 人")
+    return info
 
 def journey(F, src, key, mpu):
     """與 dome-app flowMove.ts 同一套：直線距離 × m_per_unit、八方位、向內外。回傳 [(code, X, Y, core, ring, m, dir, radial)]。"""

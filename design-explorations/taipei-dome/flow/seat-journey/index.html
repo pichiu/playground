@@ -504,14 +504,17 @@ function show(raw){
   $('#msg').textContent = ''; homeMark.ring.visible = false; own.m.visible = own.halo.visible = false;
   if (side !== '東' && D.seats[seat]) { load(seat, { src:'db', ...D.seats[seat] }); return; }
   if (!/^\d+-\d+$/.test(seat)) { $('#msg').textContent = '請輸入「列-排」，例如 5-16；東半場的座位前面加「東」，例如 東 7-34。'; return; }
-  const old = j => `位置來自 8/2 的上游鏡像（dome-app 只匯入西一），演出順序照 10/22${F.mirror.skipped.length ? `，少了 ${F.mirror.skipped.map(c => c + ' ' + (F.db.names[c] || '')).join('、')} 這一段` : ''}。之後上游可能還改過，總距離僅供概估。`;
+  const old = (j, k) => {
+    const ov = Object.entries(F.mirror.override || {}).filter(([, o]) => o.ids.includes(k)).map(([c, o]) => `${c} ${F.mirror.names[c] || ''}改用${o.label}`);
+    return `位置來自 8/2 的上游鏡像（dome-app 只匯入西一）${ov.length ? `，其中 ${ov.join('、')}` : ''}，演出順序照 10/22${F.mirror.skipped.length ? `，少了 ${F.mirror.skipped.map(c => c + ' ' + (F.db.names[c] || '')).join('、')} 這一段` : ''}。之後上游可能還改過，總距離僅供概估。`;
+  };
   if (side !== '東') {
     const w = journeyOf('db', 'L|' + seat); if (w) { load(seat, w); return; }
-    const w2 = journeyOf('mirror', 'L|' + seat); if (w2) { load('西 ' + seat, w2); $('#msg').textContent = `西 ${seat} 在${w2.zone}。` + old(w2); return; }
+    const w2 = journeyOf('mirror', 'L|' + seat); if (w2) { load('西 ' + seat, w2); $('#msg').textContent = `西 ${seat} 在${w2.zone}。` + old(w2, 'L|' + seat); return; }
     if (side === '西') { $('#msg').textContent = `西半場沒有 ${seat} 這個座位，請再確認列和排。`; return; }
   }
   const e = journeyOf('mirror', 'R|' + seat);
-  if (e) { load('東 ' + seat, e); $('#msg').textContent = `東 ${seat} 在${e.zone}。` + old(e); return; }
+  if (e) { load('東 ' + seat, e); $('#msg').textContent = `東 ${seat} 在${e.zone}。` + old(e, 'R|' + seat); return; }
   $('#msg').textContent = `找不到 ${side}${seat} 這個座位，請再確認列和排；東半場的座位前面加「東」。`;
 }
 $('#samples').innerHTML = [...Object.keys(D.seats), '東 7-34', '東 7-30', '東 7-51'].map(s => `<button type="button" data-seat="${s}">${s}</button>`).join('');
