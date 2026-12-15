@@ -364,8 +364,9 @@ const fig = (() => {
   const head = new THREE.Mesh(hg, skin); head.position.y = FIG.headY; inner.add(head);
   const hr = new THREE.SphereGeometry(FIG.headR*1.07, 16, 6, 0, Math.PI*2, 0, Math.PI*0.52); hr.scale(FIG.headSX, 1, FIG.headSZ); hr.rotateX(-0.28); hr.translate(0, 0.002, -0.003);
   const hair = new THREE.Mesh(hr, hairM); hair.position.y = FIG.headY; inner.add(hair);
-  // Q 版女生：及肩後髮、頭頂髮髻、大眼睛、腮紅、及膝裙
-  const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); inner.add(o); return o; };
+  // Q 版女生（依座位，見 load 的性別規則）：及肩後髮、頭頂髮髻、大眼睛、腮紅、及膝裙
+  const girl = new THREE.Group(); inner.add(girl);   // 女生才顯示的部分
+  const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); girl.add(o); return o; };
   const back = new THREE.CapsuleGeometry(0.0195, 0.022, 4, 12); back.scale(0.95, 1, 0.55); add(back, hairM, 0, FIG.headY - 0.014, -0.012);
   add(new THREE.SphereGeometry(0.0115, 12, 10), hairM, 0, FIG.headY + 0.024, -0.016);
   const fr = new THREE.SphereGeometry(FIG.headR*1.065, 16, 6, 0, Math.PI, 0, Math.PI*0.40); fr.scale(FIG.headSX, 1, FIG.headSZ); fr.rotateX(0.1); add(fr, hairM, 0, FIG.headY, 0); // 瀏海
@@ -375,12 +376,12 @@ const fig = (() => {
     add(new THREE.SphereGeometry(0.0013, 6, 5), hiM, sx * 0.0088 + 0.0012, FIG.headY + 0.0012, 0.0243);
     const cg = new THREE.CircleGeometry(0.0034, 12); add(cg, chkM, sx * 0.0128, FIG.headY - 0.0095, 0.0199).rotation.y = sx * 0.55;
   }
-  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(FIG.bodyR + 0.0015, 0.0235, 0.03, 16), coat); skirt.position.y = 0.05; inner.add(skirt);
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(FIG.bodyR + 0.0015, 0.0235, 0.03, 16), coat); skirt.position.y = 0.05; girl.add(skirt);
   const sh = new THREE.Mesh(new THREE.CircleGeometry(FIG.shadowR, 16), new THREE.MeshBasicMaterial({ color:0x2a201b, transparent:true, opacity:.25, depthWrite:false }));
   sh.rotation.x = -Math.PI / 2; sh.position.y = 0.002; inner.add(sh);
   const tagEl = document.createElement('div'); tagEl.className = 'stop on'; const tag = new CSS2DObject(tagEl); tag.position.y = 0.17 * K; g.add(tag);
   scene.add(g);
-  return { g, inner, legL, legR, armL, armR, coat, tagEl, ph:0, yaw:0 };
+  return { g, inner, legL, legR, armL, armR, coat, girl, tagEl, ph:0, yaw:0 };
 })();
 const STAGE_YAW = Math.atan2(-1, 0);   // 臉朝 −X（甲舞台）
 fig.yaw = STAGE_YAW;
@@ -445,8 +446,12 @@ function load(seatId, data){
     const L = Math.hypot(to[0]-from[0], to[1]-from[1]) * MPU, dur = i && L > 0.05 ? Math.max(s.m, L) / WALK : 0;
     const t0 = t; t += dur; const tMove = t; t += s.m > 0 || i === 0 ? DWELL : DWELL0; tl.push({ i, t0, tMove, tEnd:t, from, to }); });
   TFIN = t; TEND = t + (DRAW ? FINALE_DRAW : FINALE); T = 0; playing = true; $('#play').textContent = '⏸ 暫停';
-  // 衣色：台南 A/B 座位照入場資料的白／藍
-  const c = J.src === 'db' ? CELL.get(seatId) : null; fig.coat.color.set(c && c.costume === '白' ? C.cream : C.blueCoat);
+  // 衣色：有入場資料用資料；沒有就照排號規則：{3k-2,3k-1,3k}-{num}，k 為奇數穿白衣（1–3、7–9、13–15 排…），偶數穿藍衣
+  const c = J.src === 'db' ? CELL.get(seatId) : null, rowM = String(seatId).replace(/^[東西]\S*\s*/, '').match(/^(\d+)-\d+$/);
+  const white = c && c.costume ? c.costume === '白' : rowM ? Math.ceil(+rowM[1] / 3) % 2 === 1 : false;
+  fig.coat.color.set(white ? C.cream : C.blueCoat);
+  // 性別：同一個 k，k = 1、2、17、18（1–6、49–54 排）是男生，其他是女生
+  const kk = rowM ? Math.ceil(+rowM[1] / 3) : 0; fig.girl.visible = ![1, 2, 17, 18].includes(kk);
   // 面板
   $('#total').hidden = false; $('#ctl').hidden = false;
   $('#mini-seat').textContent = /^[東西]/.test(seatId) ? seatId : '西 ' + seatId; $('#mini-m').textContent = J.totalM.toFixed(1); $('#mini-n').textContent = J.moves; $('#mini-warn').hidden = J.src !== 'mirror';
