@@ -110,6 +110,7 @@ body.clean #big.pop{animation:none}
     <button id="restart" class="ghost" type="button">從頭</button>
     <label>速度<select id="spd"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
     <label><input id="follow" type="checkbox" checked>鏡頭跟著走</label>
+    <label><input id="draw" type="checkbox">邊走邊畫路徑</label>
   </div>
   <p id="lm-note" class="note"></p>
   <ol id="segs"></ol>
@@ -374,7 +375,9 @@ let tl = [];            // 時間軸：每段 {i, t0, tMove, tEnd, from, to}
 let T = 0, TEND = 0, TFIN = 0, playing = true, speed = 1;
 const pathGroup = new THREE.Group(); scene.add(pathGroup);
 const WALK = 4.0;       // 動畫步速（公尺／秒，約實際 3 倍，示意）
-const DWELL = 1.1, DWELL0 = 0.6, FINALE = 3; // FINALE：走完最後一段後，大字顯示整場總距離的秒數
+const DWELL = 1.1, DWELL0 = 0.6, FINALE = 3, FINALE_DRAW = 4.5; // FINALE：走完最後一段後，大字顯示整場總距離的秒數（邊走邊畫版多留一點時間鳥瞰）
+// 邊走邊畫：路徑不先畫出來，小人走到哪畫到哪，走完才看到完整路徑並切到鳥瞰（網址加 ?draw=1）
+let DRAW = new URL(location.href).searchParams.get('draw') === '1';
 const lerpColor = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
 
 function ribbon(a, b, w, y, color){
@@ -393,13 +396,13 @@ function load(seatId, data){
   const segs = J.segs, pts = segs.map(s => [s.X, s.Y]);
   // 地上的線：每一次換位一條，依先後由珊瑚色漸變到藍綠
   const moves = segs.map((s, i) => i && Math.hypot(pts[i][0]-pts[i-1][0], pts[i][1]-pts[i-1][1]) > 1e-4 ? i : -1).filter(i => i > 0);
-  J.ribbons = {};
+  J.ribbons = {}; J.cones = {};
   moves.forEach((i, k) => { const col = lerpColor(C.coral, C.teal, moves.length > 1 ? k / (moves.length - 1) : 0);
-    const r = ribbon(pts[i-1], pts[i], 0.035, 0.012 + k * 0.0004, col); if (!r) return; r.userData.base = col.clone(); pathGroup.add(r); J.ribbons[i] = r;
+    const r = ribbon(pts[i-1], pts[i], 0.035, 0.012 + k * 0.0004, col); if (!r) return; r.userData.base = col.clone(); r.userData.a = pts[i-1]; r.userData.b = pts[i]; pathGroup.add(r); J.ribbons[i] = r;
     // 中點箭頭
     const a = pts[i-1], b = pts[i], cone = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.08, 10), new THREE.MeshBasicMaterial({ color:col }));
     cone.position.set((a[0]+b[0])/2, 0.03, (a[1]+b[1])/2); cone.rotation.set(Math.PI/2, 0, 0);
-    cone.rotation.z = -Math.atan2(b[0]-a[0], b[1]-a[1]); cone.rotateX(0); cone.lookAt(b[0], 0.03, b[1]); cone.rotateX(Math.PI/2); pathGroup.add(cone); });
+    cone.rotation.z = -Math.atan2(b[0]-a[0], b[1]-a[1]); cone.rotateX(0); cone.lookAt(b[0], 0.03, b[1]); cone.rotateX(Math.PI/2); pathGroup.add(cone); J.cones[i] = cone; });
   // 停留點：同一個位置的段合併成一個標籤（例如「2·3」）
   const stops = [];
   segs.forEach((s, i) => { const last = stops[stops.length-1];
@@ -409,16 +412,17 @@ function load(seatId, data){
   for (const p of stops) {
     const el = document.createElement('div'); el.className = 'stop' + (p.seqs.includes(1) ? ' home' : '');
     el.textContent = p.seqs.length > 4 ? p.seqs.slice(0, 4).join('·') + '…' : p.seqs.join('·'); el.title = '第 ' + p.seqs.join('、') + ' 段';
-    const o = new CSS2DObject(el); o.position.set(p.X, 0.02, p.Y); pathGroup.add(o); J.stopEls.push({ el, seqs:p.seqs });
+    const o = new CSS2DObject(el); o.position.set(p.X, 0.02, p.Y); pathGroup.add(o);
     const dot = new THREE.Mesh(new THREE.CircleGeometry(0.04, 20), new THREE.MeshBasicMaterial({ color: p.seqs.includes(1) ? C.teal : C.ink }));
     dot.rotation.x = -Math.PI / 2; dot.position.set(p.X, 0.014, p.Y); pathGroup.add(dot);
+    J.stopEls.push({ el, seqs:p.seqs, objs:[o, dot], idx: segs.map((s, j) => p.seqs.includes(s.seq) ? j : -1).filter(j => j >= 0) });
   }
   // 時間軸
   tl = []; let t = 0;
   segs.forEach((s, i) => { const from = i ? pts[i-1] : pts[0], to = pts[i];
     const L = Math.hypot(to[0]-from[0], to[1]-from[1]) * MPU, dur = i && L > 0.05 ? Math.max(s.m, L) / WALK : 0;
     const t0 = t; t += dur; const tMove = t; t += s.m > 0 || i === 0 ? DWELL : DWELL0; tl.push({ i, t0, tMove, tEnd:t, from, to }); });
-  TFIN = t; TEND = t + FINALE; T = 0; playing = true; $('#play').textContent = '⏸ 暫停';
+  TFIN = t; TEND = t + (DRAW ? FINALE_DRAW : FINALE); T = 0; playing = true; $('#play').textContent = '⏸ 暫停';
   // 衣色：台南 A/B 座位照入場資料的白／藍
   const c = J.src === 'db' ? CELL.get(seatId) : null; fig.coat.color.set(c && c.costume === '白' ? C.cream : C.blueCoat);
   // 面板
@@ -473,6 +477,21 @@ function setCurrent(i, moving, fin){
   $('#now').innerHTML = `第 ${s.seq} 段 <b>${esc(s.name)}</b>　${s.core || s.ring ? `地標 ${esc(s.core)}心${esc(s.ring)}環　` : ''}` + (i === 0 ? '起點：自己的座位' : s.m > 0 ? `${moving ? '正在' : ''}往${esc(s.dir)} ${s.m.toFixed(1)} m` : '原地不動') + `　· 累計 ${cum.toFixed(1)} m`;
 }
 
+// 邊走邊畫：k 是目前這一段，u 是這一段走了幾成（0..1）
+function growRibbon(r, f){
+  const { a, b } = r.userData, w = 0.035, dx = b[0]-a[0], dz = b[1]-a[1], L = Math.hypot(dx, dz), nx = -dz / L * w / 2, nz = dx / L * w / 2;
+  const e = [a[0] + dx * f, a[1] + dz * f], P = r.geometry.attributes.position, y = P.getY(0);
+  P.setXYZ(0, a[0]+nx, y, a[1]+nz); P.setXYZ(1, a[0]-nx, y, a[1]-nz); P.setXYZ(2, e[0]+nx, y, e[1]+nz); P.setXYZ(3, e[0]-nx, y, e[1]-nz); P.needsUpdate = true;
+  r.geometry.computeBoundingSphere(); r.visible = f > 0.002;
+}
+function revealPath(k, u, fin){
+  const all = !DRAW || fin;
+  for (const [key, r] of Object.entries(J.ribbons)) { const i = +key, f = all || i < k ? 1 : i === k ? u : 0;
+    if (r.userData.f !== f) { r.userData.f = f; growRibbon(r, f); }
+    if (J.cones[i]) J.cones[i].visible = f > 0.55; }
+  for (const s of J.stopEls) { const on = all || s.idx.some(j => j < k || (j === k && u >= 0.999)); for (const o of s.objs) o.visible = on; }
+}
+
 function placeAt(t, dt){
   let k = tl.findIndex(e => t < e.tEnd); if (k < 0) k = tl.length - 1;
   const e = tl[k], moving = t >= e.t0 && t < e.tMove && e.tMove > e.t0;
@@ -486,11 +505,15 @@ function placeAt(t, dt){
   if (!moving) { fig.legL.rotation.x = fig.legR.rotation.x = fig.armL.rotation.x = fig.armR.rotation.x = 0; fig.inner.position.y = 0; }
   const fin = t >= TFIN;
   setCurrent(e.i, moving, fin);
+  revealPath(k, u, fin);
+  fig.tagEl.style.visibility = DRAW && fin ? 'hidden' : '';
   if (fin) { // 走完：鏡頭慢慢拉遠，看整條路線（路線放在畫面下半，上方留給大字）
     if (!J.ov) { const xs = J.segs.map(s => s.X), ys = J.segs.map(s => s.Y);
       const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...ys) + Math.max(...ys)) / 2;
       const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1.5);
-      J.ov = { tg: new THREE.Vector3(cx - 0.3 - span * 0.45, 0, cz), pos: new THREE.Vector3(cx + span * 1.1 + 1.4, span * 1.15 + 1.4, cz + span * 0.5) }; }
+      J.ov = DRAW // 邊走邊畫：從正上方鳥瞰整條路線，甲舞台在畫面上方
+        ? { tg: new THREE.Vector3(cx - span * 0.2 - 0.2, 0, cz), pos: new THREE.Vector3(cx - span * 0.02, span * 2.15 + 2.4, cz + 0.001) }
+        : { tg: new THREE.Vector3(cx - 0.3 - span * 0.45, 0, cz), pos: new THREE.Vector3(cx + span * 1.1 + 1.4, span * 1.15 + 1.4, cz + span * 0.5) }; }
     const k = Math.min(1, dt * 2); controls.target.lerp(J.ov.tg, k); camera.position.lerp(J.ov.pos, k);
   } else if ($('#follow').checked) { const tg = new THREE.Vector3(x, 0, z), d = tg.clone().sub(controls.target).multiplyScalar(Math.min(1, dt * 2.5));
     controls.target.add(d); camera.position.add(d); }
@@ -526,6 +549,9 @@ $('#spd').addEventListener('change', e => speed = +e.target.value);
 const fold = on => { document.body.classList.toggle('mini', on); const u = new URL(location.href); on ? u.searchParams.set('panel', '0') : u.searchParams.delete('panel'); history.replaceState(null, '', u); };
 $('#fold').addEventListener('click', () => fold(true));
 $('#unfold').addEventListener('click', () => fold(false));
+$('#draw').checked = DRAW;
+$('#draw').addEventListener('change', e => { DRAW = e.target.checked; const u = new URL(location.href); DRAW ? u.searchParams.set('draw', '1') : u.searchParams.delete('draw'); history.replaceState(null, '', u);
+  if (J) { J.ov = null; TEND = TFIN + (DRAW ? FINALE_DRAW : FINALE); T = 0; playing = true; $('#play').textContent = '⏸ 暫停'; frameAll(); } });
 { const q = new URL(location.href).searchParams; if (q.get('panel') === '0') document.body.classList.add('mini'); if (q.get('clean') === '1') document.body.classList.add('mini', 'clean'); }
 $('#segs').addEventListener('click', e => { const li = e.target.closest('li'); if (!li) return; const e2 = tl[+li.dataset.i];
   T = e2.t0; playing = true; $('#play').textContent = '⏸ 暫停'; });
