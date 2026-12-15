@@ -84,6 +84,16 @@ body.mini #big{left:50%;top:78px;max-width:calc(100vw - 32px)}
 #big .mv.fin .num{font-size:76px}
 #big.pop{animation:pop .45s ease-out}
 body.clean #big.pop{animation:none}
+/* cap=tl：大字框改放左上角，取代小資訊列 */
+body.captl #mini{display:none!important}
+body.captl #big{left:14px;top:14px;transform:none;max-width:min(560px,calc(100vw - 28px));text-align:left;padding:12px 20px 14px}
+body.captl #big.pop{animation:none}
+body.captl #big .hd{font-size:15px;color:#e9dccf;margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid #ffffff2e}
+body.captl #big .hd b{color:var(--cream);font-size:17px;margin-right:6px}
+body.captl #big .hd .w{color:#ffb38f;margin-left:6px}
+body.captl #big .scn{font-size:22px} body.captl #big .scn em{font-size:28px}
+body.captl #big .mv{font-size:40px} body.captl #big .mv .num{font-size:50px} body.captl #big .mv.stay{font-size:32px} body.captl #big .mv.fin .num{font-size:60px}
+body.captl #big .cum{font-size:16px}
 @keyframes pop{0%{transform:translateX(-50%) scale(.86);opacity:.2}100%{transform:translateX(-50%) scale(1);opacity:1}}
 @media (max-width:720px){
   #panel{top:auto;height:48vh;bottom:8px;left:8px;width:calc(100vw - 16px)}
@@ -451,6 +461,7 @@ function frameAll(){
 }
 
 let curI = -1, bigI = -1;
+const capHd = () => document.body.classList.contains('captl') ? `<div class="hd"><b>${esc(/^[東西]/.test(J.seat) ? J.seat : '西 ' + J.seat)}</b>總距離 ${J.totalM.toFixed(1)} m · 換位 ${J.moves} 次${J.src === 'mirror' ? '<span class="w">8/2 資料，僅供概估</span>' : ''}</div>` : '';
 function setCurrent(i, moving, fin){
   if (i !== curI) {
     curI = i; showScene(J.segs[i]);
@@ -463,7 +474,7 @@ function setCurrent(i, moving, fin){
   fig.tagEl.textContent = `第 ${s.seq} 段`;
   if (fin) {
     if (bigI !== 'fin') { bigI = 'fin'; const big = $('#big');
-      big.innerHTML = `<div class="scn">走完全場</div><div class="mv fin">總移動距離 <span class="num">${J.totalM.toFixed(1)}</span> m</div><div class="cum">換位 ${J.moves} 次　·　共 ${J.segs.length} 段</div>`;
+      big.innerHTML = capHd() + `<div class="scn">走完全場</div><div class="mv fin">總移動距離 <span class="num">${J.totalM.toFixed(1)}</span> m</div><div class="cum">換位 ${J.moves} 次　·　共 ${J.segs.length} 段</div>`;
       big.classList.remove('pop'); void big.offsetWidth; big.classList.add('pop');
       for (const r of Object.values(J.ribbons)) { r.material.color.copy(r.userData.base); r.material.opacity = .95; }
       $('#now').innerHTML = `走完全場　總移動距離 <b>${J.totalM.toFixed(1)} m</b>　· 換位 ${J.moves} 次`; }
@@ -472,7 +483,7 @@ function setCurrent(i, moving, fin){
   if (bigI === 'fin') { bigI = -1; curI = -1; }
   if (i !== bigI) { bigI = i; const big = $('#big');
     const mv = i === 0 ? '<div class="mv stay">起點：自己的座位</div>' : s.m > 0 ? `<div class="mv">往${esc(s.dir)}走 <span class="num">${s.m.toFixed(1)}</span> m</div>` : '<div class="mv stay">原地不動</div>';
-    big.innerHTML = `<div class="scn">第 ${s.seq} 段 →<em>${esc(s.name)}</em></div>${mv}<div class="cum">累計 ${cum.toFixed(1)} / ${J.totalM.toFixed(1)} m${s.core || s.ring ? `　·　地標 ${esc(s.core)}心${esc(s.ring)}環` : ''}</div>`;
+    big.innerHTML = capHd() + `<div class="scn">第 ${s.seq} 段 →<em>${esc(s.name)}</em></div>${mv}<div class="cum">累計 ${cum.toFixed(1)} / ${J.totalM.toFixed(1)} m${s.core || s.ring ? `　·　地標 ${esc(s.core)}心${esc(s.ring)}環` : ''}</div>`;
     big.classList.remove('pop'); void big.offsetWidth; big.classList.add('pop'); }
   $('#now').innerHTML = `第 ${s.seq} 段 <b>${esc(s.name)}</b>　${s.core || s.ring ? `地標 ${esc(s.core)}心${esc(s.ring)}環　` : ''}` + (i === 0 ? '起點：自己的座位' : s.m > 0 ? `${moving ? '正在' : ''}往${esc(s.dir)} ${s.m.toFixed(1)} m` : '原地不動') + `　· 累計 ${cum.toFixed(1)} m`;
 }
@@ -552,7 +563,7 @@ $('#unfold').addEventListener('click', () => fold(false));
 $('#draw').checked = DRAW;
 $('#draw').addEventListener('change', e => { DRAW = e.target.checked; const u = new URL(location.href); DRAW ? u.searchParams.set('draw', '1') : u.searchParams.delete('draw'); history.replaceState(null, '', u);
   if (J) { J.ov = null; TEND = TFIN + (DRAW ? FINALE_DRAW : FINALE); T = 0; playing = true; $('#play').textContent = '⏸ 暫停'; frameAll(); } });
-{ const q = new URL(location.href).searchParams; if (q.get('panel') === '0') document.body.classList.add('mini'); if (q.get('clean') === '1') document.body.classList.add('mini', 'clean'); }
+{ const q = new URL(location.href).searchParams; if (q.get('panel') === '0') document.body.classList.add('mini'); if (q.get('clean') === '1') document.body.classList.add('mini', 'clean'); if (q.get('cap') === 'tl') document.body.classList.add('captl'); }
 $('#segs').addEventListener('click', e => { const li = e.target.closest('li'); if (!li) return; const e2 = tl[+li.dataset.i];
   T = e2.t0; playing = true; $('#play').textContent = '⏸ 暫停'; });
 $('#paste-go').addEventListener('click', () => {
