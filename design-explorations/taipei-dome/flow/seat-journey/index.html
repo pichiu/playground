@@ -364,6 +364,18 @@ const fig = (() => {
   const head = new THREE.Mesh(hg, skin); head.position.y = FIG.headY; inner.add(head);
   const hr = new THREE.SphereGeometry(FIG.headR*1.07, 16, 6, 0, Math.PI*2, 0, Math.PI*0.52); hr.scale(FIG.headSX, 1, FIG.headSZ); hr.rotateX(-0.28); hr.translate(0, 0.002, -0.003);
   const hair = new THREE.Mesh(hr, hairM); hair.position.y = FIG.headY; inner.add(hair);
+  // Q 版女生：及肩後髮、頭頂髮髻、大眼睛、腮紅、及膝裙
+  const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); inner.add(o); return o; };
+  const back = new THREE.CapsuleGeometry(0.0195, 0.022, 4, 12); back.scale(0.95, 1, 0.55); add(back, hairM, 0, FIG.headY - 0.014, -0.012);
+  add(new THREE.SphereGeometry(0.0115, 12, 10), hairM, 0, FIG.headY + 0.024, -0.016);
+  const fr = new THREE.SphereGeometry(FIG.headR*1.065, 16, 6, 0, Math.PI, 0, Math.PI*0.40); fr.scale(FIG.headSX, 1, FIG.headSZ); fr.rotateX(0.1); add(fr, hairM, 0, FIG.headY, 0); // 瀏海
+  const eyeM = new THREE.MeshBasicMaterial({ color:0x2a1d18 }), hiM = new THREE.MeshBasicMaterial({ color:0xffffff }), chkM = new THREE.MeshBasicMaterial({ color:0xf3a39a, transparent:true, opacity:.75 });
+  for (const sx of [-1, 1]) {
+    const eg = new THREE.SphereGeometry(0.0042, 10, 8); eg.scale(0.85, 1.15, 0.45); add(eg, eyeM, sx * 0.0088, FIG.headY - 0.002, 0.0226);
+    add(new THREE.SphereGeometry(0.0013, 6, 5), hiM, sx * 0.0088 + 0.0012, FIG.headY + 0.0012, 0.0243);
+    const cg = new THREE.CircleGeometry(0.0034, 12); add(cg, chkM, sx * 0.0128, FIG.headY - 0.0095, 0.0199).rotation.y = sx * 0.55;
+  }
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(FIG.bodyR + 0.0015, 0.0235, 0.03, 16), coat); skirt.position.y = 0.05; inner.add(skirt);
   const sh = new THREE.Mesh(new THREE.CircleGeometry(FIG.shadowR, 16), new THREE.MeshBasicMaterial({ color:0x2a201b, transparent:true, opacity:.25, depthWrite:false }));
   sh.rotation.x = -Math.PI / 2; sh.position.y = 0.002; inner.add(sh);
   const tagEl = document.createElement('div'); tagEl.className = 'stop on'; const tag = new CSS2DObject(tagEl); tag.position.y = 0.17 * K; g.add(tag);
@@ -509,8 +521,11 @@ function placeAt(t, dt){
   const u = moving ? (t - e.t0) / (e.tMove - e.t0) : (t < e.t0 ? 0 : 1);
   const x = e.from[0] + (e.to[0] - e.from[0]) * u, z = e.from[1] + (e.to[1] - e.from[1]) * u;
   fig.g.position.set(x, 0, z);
-  // 演出時一律面向甲舞台（平面 −X，與 diorama 的 DONE_FACING 180° 同一個方向）；走位時側走或倒退，臉不轉
-  { let d = STAGE_YAW - fig.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); fig.yaw += Math.max(-0.25, Math.min(0.25, d)); }
+  // 臉朝前進方向；停下來也維持最後一次走的方向。還沒走過之前面向甲舞台（平面 −X）
+  { let want = STAGE_YAW;
+    for (let j = k; j >= 0; j--) { const q = tl[j], dx = q.to[0] - q.from[0], dz = q.to[1] - q.from[1];
+      if (q.tMove > q.t0 && Math.hypot(dx, dz) > 1e-4 && (j < k || t >= q.t0)) { want = Math.atan2(dx, dz); break; } }
+    let d = want - fig.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); const lim = Math.max(dt, 1/60) * 7.5; fig.yaw += Math.max(-lim, Math.min(lim, d)); }
   fig.g.rotation.y = fig.yaw;
   poseFig(moving && playing ? 1 : 0, dt);
   if (!moving) { fig.legL.rotation.x = fig.legR.rotation.x = fig.armL.rotation.x = fig.armR.rotation.x = 0; fig.inner.position.y = 0; }
