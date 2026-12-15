@@ -37,6 +37,7 @@ def build(mpu):
         if abs(j['m_per_unit'] - mpu) / mpu > 1e-9: raise SystemExit('m_per_unit 不一致')
 
     override = apply_taipei(mi, db, mpu)
+    override.update(apply_follow(mi))
 
     # 鏡像：每場 5288 個位置，兩側都有
     mi_ids = []; mi_zone = {}
@@ -106,6 +107,25 @@ def build(mpu):
     return formation, gstat
 
 TAIPEI = {'10-1': ('taipei-10-1-0823.tsv', '台北 8/23 定位表')}
+# 台北表只有 10-1。下列座位經 Pi 確認，10-2 五大洲也站在 8/23 的 10-1 同一點（12/15，師姊回饋東 7-34 五大洲是 6.2-42.4）
+FOLLOW = {'10-2': ('10-1', ['R|7-34'], '台北 8/23 的 10-1 同一點')}
+
+def apply_follow(mi):
+    info = {}
+    for code, (src, ids, label) in FOLLOW.items():
+        if code not in mi['scenes'] or src not in mi['scenes']: continue
+        S = {f"{m[1]}|{m[0]}": m for m in mi['scenes'][src]['marks']}
+        marks = mi['scenes'][code]['marks']; byk = {f"{m[1]}|{m[0]}": m for m in marks}
+        color = {(round(m[3] * 1000), round(m[4] * 1000)): (m[5], m[6]) for m in marks}
+        done = []
+        for k in ids:
+            if k not in S or k not in byk: continue
+            m, f = byk[k], S[k]; q = (round(f[3] * 1000), round(f[4] * 1000))
+            c = next((color[(q[0] + a, q[1] + b)] for a in (0, -1, 1, -2, 2) for b in (0, -1, 1, -2, 2) if (q[0] + a, q[1] + b) in color), (f[5], f[6]))
+            m[3], m[4], m[5], m[6] = f[3], f[4], c[0], c[1]; done.append(k)
+        info[code] = {'label': label, 'ids': done, 'moved': len(done)}
+        print(f"{code} 比照 {src}：{', '.join(done)}")
+    return info
 
 def apply_taipei(mi, db, mpu):
     """台北提供的逐人定位表（格子 col-row，一格 1 m）蓋掉鏡像裡同場次、同編號的位置。
