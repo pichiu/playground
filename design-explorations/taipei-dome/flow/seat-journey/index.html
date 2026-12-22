@@ -266,12 +266,17 @@ if (STAGE) {
       if (o.top > 1.3 && o.top < 1.4) y0 = 0.147;          // 主 LED 牆：立在主台面上
       else if (o.top > 1.2 && o.top < 1.3) y0 = 0.38; }     // 側螢幕：腳撐起來
     else if (o.k === 'pad') mm = M(SC.pad, '#93342b');
-    else if (['landing', 'main', 'ramp'].includes(o.k) || o.k === 'ring' && o.top >= 0.12 && o.top < 0.125) mm = M(SC.top, SC.side);
+    else if (['landing', 'main', 'ramp', 'masters'].includes(o.k) || o.k === 'ring' && o.top >= 0.12 && o.top < 0.125) mm = M(SC.top, SC.side);
     else mm = M(n % 2 ? SC.step1 : SC.step2, SC.stepSide);
     const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, -y)));
     const g = new THREE.ExtrudeGeometry(sh, { depth:y1 - y0, bevelEnabled:false, curveSegments:1 }); g.rotateX(-Math.PI / 2); g.translate(0, y0, 0);
     const mesh = new THREE.Mesh(g, mm); scene.add(mesh);
   }
+  // 法師區座位（線稿小圓＝一席）：深色座椅，面向甲舞台（−X）；東段伸展台與法師區圓台只有線稿，台高推測
+  if (STAGE.chairs) { const S = 1 / 7.604, mat = new THREE.MeshStandardMaterial({ color:'#7a3b2e', roughness:.8 }), m4 = new THREE.Matrix4();
+    for (const g of [new THREE.BoxGeometry(.46 * S, .45 * S, .46 * S).translate(0, .225 * S, 0), new THREE.BoxGeometry(.08 * S, .5 * S, .46 * S).translate(.2 * S, .7 * S, 0)]) {
+      const cm = new THREE.InstancedMesh(g, mat, STAGE.chairs.length);
+      STAGE.chairs.forEach(([x, y], i) => cm.setMatrixAt(i, m4.makeTranslation(x, 0, y))); cm.instanceMatrix.needsUpdate = true; scene.add(cm); } }
   // LED 牆面：朝東的那一面貼一層暖色漸層（示意，沒有內容）
   const cv = document.createElement('canvas'); cv.width = 4; cv.height = 64; const cx = cv.getContext('2d'), gr = cx.createLinearGradient(0, 0, 0, 64);
   gr.addColorStop(0, '#f2b26b'); gr.addColorStop(.55, '#d9776a'); gr.addColorStop(1, '#7d5a8c'); cx.fillStyle = gr; cx.fillRect(0, 0, 4, 64);
