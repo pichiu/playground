@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>我的走位軌跡（雛形）</title>
+<meta name="claude:search" content="輸入演出座位，查整場換位置的總移動距離、每一段往哪走多遠，並在 3D 場地俯瞰圖上看一個大頭小人沿著軌跡走一遍。左側是座位輸入、總距離與分段清單，右側是可旋轉的場地模型。類似走位動畫或路線回放。">
+<style>
+:root{
+  --cream:#fff8f4; --coral:#db6a41; --ink:#211d1d; --stone:#c5b5a7; --yellow:#fcea8b; --teal:#3e7c8c; --blue-coat:#6f7fb5;
+  --bg-hi:#fffdf9; --bg-lo:#edddcf; --text:#211d1d; --muted:#6b5f58; --line:#e4d6c3; --accent:#a8461f;
+  --panel:rgba(255,250,246,.86); --shadow:0 1px 2px #4a2a1410,0 8px 24px #4a2a1414;
+  --font:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif; --mono:ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{overflow:hidden;background:radial-gradient(120% 90% at 50% 30%,var(--bg-hi) 0%,var(--bg-lo) 100%) var(--bg-lo);color:var(--text);font-family:var(--font);-webkit-font-smoothing:antialiased}
+#scene{position:fixed;inset:0}
+#scene canvas{display:block}
+#labels{position:fixed;inset:0;pointer-events:none;z-index:1}
+.lbl{font:600 12px/1.2 var(--font);color:#4b3f39;background:rgba(255,248,244,.82);padding:2px 6px;border-radius:6px;white-space:nowrap}
+.lbl.big{font-size:14px;background:rgba(255,248,244,.6)}
+.stop{font:700 11px/1 var(--mono);color:#fff8f4;background:var(--ink);padding:3px 5px;border-radius:9px;white-space:nowrap;transform:translateY(-14px)}
+.stop.on{background:var(--coral)}
+.stop.home{background:var(--teal)}
+#panel{position:fixed;top:12px;left:12px;bottom:12px;width:min(360px,calc(100vw - 24px));display:flex;flex-direction:column;gap:10px;padding:14px 14px 10px;background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid #fff;border-radius:18px;box-shadow:var(--shadow);z-index:2}
+h1{margin:0;font-size:18px}
+h1 small{font-size:12px;font-weight:500;color:var(--muted);margin-left:6px}
+form{display:flex;gap:6px}
+input,select,button,textarea{font:inherit;font-size:14px}
+#seat{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fff}
+button{padding:8px 12px;border:0;border-radius:10px;background:var(--ink);color:var(--cream);cursor:pointer}
+button.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+#samples{display:flex;flex-wrap:wrap;gap:4px}
+#samples button{padding:3px 8px;font:12px var(--mono);background:#fff;color:var(--ink);border:1px solid var(--line)}
+#samples button[aria-pressed=true]{background:var(--ink);color:var(--cream)}
+#total{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#total div{background:#fff;border-radius:12px;padding:8px 10px}
+#total b{display:block;font-size:26px;line-height:1.1}
+#total span{font-size:12px;color:var(--muted)}
+#ctl{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px}
+#ctl label{display:flex;gap:4px;align-items:center}
+#ctl select{padding:6px;border-radius:8px;border:1px solid var(--line);background:#fff}
+#segs{list-style:none;margin:0;padding:0;overflow:auto;flex:1;min-height:80px;border-top:1px solid var(--line)}
+#segs li{display:grid;grid-template-columns:26px 1fr auto;gap:2px 8px;padding:7px 4px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
+#segs li:hover{background:#fff}
+#segs li.on{background:#fff1e8}
+#segs li .n{font:700 12px var(--mono);color:var(--muted);grid-row:span 2;padding-top:1px}
+#segs li .nm{font-weight:600}
+#segs li .m{font:600 13px var(--mono);text-align:right}
+#segs li .m.zero{color:var(--stone)}
+#segs li .sub{grid-column:2 / 4;color:var(--muted);font-size:12px}
+#segs li .warn{color:var(--accent)}
+details{font-size:12px;color:var(--muted)}
+details textarea{width:100%;height:90px;margin:6px 0;font:11px var(--mono);border:1px solid var(--line);border-radius:8px;padding:6px}
+.note{margin:0;font-size:11px;color:var(--muted);line-height:1.5}
+#msg{margin:0;font-size:13px;color:var(--accent)}
+#msg:empty{display:none}
+#now{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));padding:10px 16px;border-radius:14px;background:rgba(33,29,29,.86);color:var(--cream);font-size:14px;text-align:center;z-index:2;pointer-events:none}
+#now:empty{display:none}
+#now b{color:var(--yellow)}
+#hdr{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#fold{padding:4px 10px;font-size:12px;background:#fff;color:var(--ink);border:1px solid var(--line)}
+#mini{position:fixed;top:12px;left:12px;display:none;align-items:center;gap:10px;padding:8px 10px 8px 14px;background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid #fff;border-radius:14px;box-shadow:var(--shadow);z-index:2;font-size:15px}
+#mini b{font-size:17px}
+#mini .mm{font:700 17px var(--mono)}
+#unfold{padding:4px 10px;font-size:12px}
+#mini-warn{font-size:13px;color:var(--accent)}
+#mini-warn[hidden]{display:none}
+body.mini #panel{display:none}
+body.mini #mini{display:flex}
+body.clean #unfold{display:none}
+#now{display:none}
+#big{position:fixed;top:18px;left:calc(50% + 186px);transform:translateX(-50%);width:max-content;max-width:calc(100vw - 420px);padding:14px 26px 16px;border-radius:20px;background:rgba(33,29,29,.88);color:var(--cream);text-align:center;z-index:3;pointer-events:none;box-shadow:0 10px 30px #2a140a40}
+body.mini #big{left:50%;top:78px;max-width:calc(100vw - 32px)}
+#big:empty{display:none}
+#big .scn{font-size:26px;font-weight:600;line-height:1.3}
+#big .scn em{font-style:normal;color:var(--yellow);font-size:34px;margin-left:8px}
+#big .mv{font-size:52px;font-weight:800;line-height:1.15;margin-top:4px;letter-spacing:.5px}
+#big .mv .num{color:#ffb38f;font-size:64px}
+#big .mv.stay{color:var(--stone);font-size:40px}
+#big .cum{font-size:18px;color:#e9dccf;margin-top:6px}
+#big .mv.fin .num{font-size:76px}
+#big.pop{animation:pop .45s ease-out}
+body.clean #big.pop{animation:none}
+/* cap=tl / cap=tc：大字框放左上角或正中間上方，取代小資訊列 */
+body.capbox #mini{display:none!important}
+body.capbox #big{top:14px;max-width:min(560px,calc(100vw - 28px));padding:12px 20px 14px}
+body.captl #big{left:14px;transform:none;text-align:left}
+body.captc #big{left:50%;transform:translateX(-50%);text-align:center}
+body.capbox #big.pop{animation:none}
+body.capbox #big .hd{font-size:15px;color:#e9dccf;margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid #ffffff2e}
+body.capbox #big .hd b{color:var(--cream);font-size:17px;margin-right:6px}
+body.capbox #big .hd .w{color:#ffb38f;margin-left:6px}
+body.capbox #big .scn{font-size:22px} body.capbox #big .scn em{font-size:28px}
+body.capbox #big .mv{font-size:40px} body.capbox #big .mv .num{font-size:50px} body.capbox #big .mv.stay{font-size:32px} body.capbox #big .mv.fin .num{font-size:60px}
+body.capbox #big .cum{font-size:16px}
+#seattag{display:none;position:fixed;top:14px;left:14px;padding:10px 16px 11px;border-radius:14px;background:rgba(33,29,29,.88);color:var(--cream);text-align:left;z-index:3;pointer-events:none;box-shadow:0 10px 30px #2a140a40}
+#seattag b{display:block;font-size:30px;line-height:1.15}
+body.captc #seattag{display:block}
+@keyframes pop{0%{transform:translateX(-50%) scale(.86);opacity:.2}100%{transform:translateX(-50%) scale(1);opacity:1}}
+@media (max-width:720px){
+  #panel{top:auto;height:48vh;bottom:8px;left:8px;width:calc(100vw - 16px)}
+  #big{left:50%;max-width:calc(100vw - 16px);top:8px;padding:8px 14px 10px}
+  #big .scn{font-size:16px} #big .scn em{font-size:20px} #big .mv{font-size:28px} #big .mv .num{font-size:34px} #big .mv.stay{font-size:22px} #big .mv.fin .num{font-size:40px} #big .cum{font-size:13px}
+  #mini{top:auto;bottom:8px}
+}
+</style>
+</head>
+<body>
+<div id="scene"></div>
+<div id="labels"></div>
+<aside id="panel" aria-label="走位軌跡">
+  <div id="hdr"><h1>我的走位軌跡<small>雛形</small></h1><button id="fold" type="button" title="收合面板">收合 ◂</button></div>
+  <form id="f"><input id="seat" placeholder="座位「列-排」，例如 5-16；東半場加「東」，例如 東 7-34" autocomplete="off"><button>查詢</button></form>
+  <div id="samples" aria-label="已有資料的座位"></div>
+  <p id="msg" role="status"></p>
+  <div id="total" hidden>
+    <div><span>整場總移動距離</span><b id="t-m">–</b><span>公尺（各段直線距離加總）</span></div>
+    <div><span>換位次數</span><b id="t-n">–</b><span id="t-sub">次，共 – 段</span></div>
+  </div>
+  <div id="ctl" hidden>
+    <button id="play" type="button">⏸ 暫停</button>
+    <button id="restart" class="ghost" type="button">從頭</button>
+    <label>速度<select id="spd"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+    <label><input id="follow" type="checkbox" checked>鏡頭跟著走</label>
+    <label><input id="draw" type="checkbox">邊走邊畫路徑</label>
+  </div>
+  <p id="lm-note" class="note"></p>
+  <ol id="segs"></ol>
+  <details>
+    <summary>其他座位：貼上走位查詢的結果</summary>
+    <p class="note">雛形只先放了上面幾個座位。其他座位可以把 dome-mcp <code>flow_positions</code> 的 TSV 整段貼進來，畫法相同。</p>
+    <textarea id="paste" placeholder="seq&#9;sceneCode&#9;sceneName&#9;gateCell&#9;gateOffset&#9;…"></textarea>
+    <button id="paste-go" class="ghost" type="button">畫出來</button>
+  </details>
+  <p class="note">總距離是每一段直線距離的加總，算法和 dome-app 走位頁相同（法船 05 兩段照走位頁不顯示）。西一用 dome-app 10/22 的資料；西二、東一、東二只有 8/2 的舊版，僅供概估。小人與動畫速度都是示意，實際依企劃現場指示。</p>
+</aside>
+<div id="now" aria-live="polite"></div>
+<div id="big"></div>
+<div id="seattag"><b id="seattag-id"></b></div>
+<div id="mini"><b id="mini-seat"></b><span>總距離 <span class="mm" id="mini-m">–</span> m</span><span>換位 <span class="mm" id="mini-n">–</span> 次</span><span id="mini-warn" hidden>8/2 資料，僅供概估</span><button id="unfold" type="button">展開 ▸</button></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const C = { cream:'#fff8f4', coral:'#db6a41', ink:'#211d1d', stone:'#c5b5a7', teal:'#3e7c8c', blueCoat:'#6f7fb5', mat:'#f6ece2', line:'#d9c8b6', stage:'#b9a593' };
+
+// ---------- 資料 ----------
+const D = window.SEAT_JOURNEY_DATA || await (await fetch('data.json')).json();
+const MPU = D.meta.mPerUnit;
+const CELL = new Map(D.geo.cells.map(c => [c[0], { X:c[1], Y:c[2], costume:c[3] }]));
+
+// dome-app 方位 → (dfx, dfy)，(X,Y)=(fy,−fx)。與 build/build.py 同一套。
+const DIR = { '甲舞台':[0,-1], '法師區':[0,1], '東':[1,0], '西':[-1,0] };
+function dirVec(t){ if (DIR[t]) return DIR[t]; const m = t.match(/^(甲舞台|法師區)偏(東|西)$/); if (!m) return null;
+  const a = DIR[m[1]], b = DIR[m[2]], s = Math.SQRT1_2; return [a[0]*s+b[0]*s, a[1]*s+b[1]*s]; }
+function offsetXY(text){ if (!text || text === '就在這一格') return [0,0];
+  const m = text.match(/^往(\S+) 約 [\d.]+ 格 · ([\d.]+) m$/); if (!m) return [0,0];
+  const v = dirVec(m[1]); if (!v) return [0,0]; const u = +m[2] / MPU; return [v[1]*u, -v[0]*u]; }
+
+// ---------- 全場隊形與每人逐段位置（build/formations.py；Int16 ×1000 打包，與 dome-app flowMapPack 同格式） ----------
+const F = D.formation || null;
+const i16 = b64 => { const s = atob(b64), n = s.length >> 1, o = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let v = s.charCodeAt(2*i) | (s.charCodeAt(2*i+1) << 8); if (v & 0x8000) v -= 0x10000; o[i] = v === -32768 ? NaN : v / 1000; } return o; };
+const decCache = new Map();
+const dec = o => { if (!decCache.has(o)) decCache.set(o, { xs:i16(o.xs), ys:i16(o.ys), cr:o.cr }); return decCache.get(o); };
+const IDX = F ? { db:new Map(F.db.ids.map((k, i) => [k, i])), mirror:new Map(F.mirror.ids.map((k, i) => [k, i])) } : null;
+const CR = c => [[null,'R','G'][(c / 3) | 0], [null,'B','W'][c % 3]];
+const CORE_T = { R:'紅', G:'綠' }, RING_T = { B:'藍', W:'白' };
+// dome-app src/lib/flowMove.ts dirText：dx＝fx 差、dy＝fy 差，門檻 0.28
+function dirText(dx, dy){ const ax = Math.abs(dx), ay = Math.abs(dy), th = 0.28;
+  if (ax < 1e-9 && ay < 1e-9) return '正中'; const v = dy > 0 ? '法師區' : '甲舞台', h = dx > 0 ? '東' : '西';
+  if (ay < ax * th) return h; if (ax < ay * th) return v; return `${v}偏${h}`; }
+// 某座位（"L|5-16"、"R|7-34"）照演出順序取每一段的位置，算直線距離（× m_per_unit）、方位、向內外
+function journeyOf(src, key){
+  if (!F) return null; const S = F[src], i = IDX[src].get(key); if (i == null) return null;
+  const segs = []; let prev = null;
+  for (const [k, code] of S.seq.entries()) {
+    const p = dec(S.pos[code]), X = p.xs[i], Y = p.ys[i]; if (Number.isNaN(X)) return null;
+    const [core, ring] = CR(+p.cr[i]); let m = 0, dir = '', radial = '';
+    if (prev) { const fx0 = -prev[1], fy0 = prev[0], fx1 = -Y, fy1 = X;
+      m = Math.round(Math.hypot(fx1 - fx0, fy1 - fy0) * MPU * 10) / 10; dir = dirText(fx1 - fx0, fy1 - fy0);
+      const ra = Math.hypot(fx0, fy0), rb = Math.hypot(fx1, fy1); radial = Math.abs(rb - ra) < 1e-9 ? '' : rb < ra ? '向內' : '向外'; }
+    segs.push({ seq:k + 1, code, name:S.names[code] || code, X, Y, m, dir, radial, coreCode:core, ringCode:ring, core:CORE_T[core] || '', ring:RING_T[ring] || '' });
+    prev = [X, Y];
+  }
+  return { src, zone: src === 'mirror' ? F.mirror.zone[i] : '西一', segs, totalM: Math.round(segs.reduce((s, x) => s + x.m, 0) * 10) / 10, moves: segs.filter(x => x.m > 0).length };
+}
+
+// 貼上的 TSV → 與 data.json 同形
+function parseTsv(txt){
+  const cols = ['seq','sceneCode','sceneName','gateCell','gateOffset','approx','moveDir','moveM','moveRadial','stageM','core','ring','tracks','note'];
+  const segs = [];
+  for (const line of txt.split(/\r?\n/)) {
+    if (!line.trim() || line.startsWith('#') || line.startsWith('seq\t')) continue;
+    const f = line.split('\t'); if (f.length < 9 || !/^\d+$/.test(f[0])) continue;
+    const r = Object.fromEntries(cols.map((k,i) => [k, (f[i] ?? '').trim()]));
+    const c = CELL.get(r.gateCell); if (!c) throw new Error(`第 ${r.seq} 段的參考格 ${r.gateCell} 不在場地格裡`);
+    const [ox, oy] = offsetXY(r.gateOffset);
+    segs.push({ seq:+r.seq, code:r.sceneCode, name:r.sceneName, cell:r.gateCell, offset:r.gateOffset, approx:!!r.approx, dir:r.moveDir,
+      m:+r.moveM || 0, radial:r.moveRadial, stageM:+r.stageM || 0, core:r.core, ring:r.ring, coreCode:{'紅':'R','綠':'G'}[r.core] || null, ringCode:{'藍':'B','白':'W'}[r.ring] || null, tracks:r.tracks, note:r.note, X:c.X+ox, Y:c.Y+oy });
+  }
+  if (!segs.length) throw new Error('沒有讀到任何一段，請貼整段 TSV（含 seq 開頭的各列）');
+  return { segs, totalM: Math.round(segs.reduce((s,x) => s + x.m, 0) * 10) / 10, moves: segs.filter(x => x.m > 0).length };
+}
+
+// ---------- 場景 ----------
+const host = $('#scene');
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+host.appendChild(renderer.domElement);
+const labelR = new CSS2DRenderer({ element: $('#labels') });
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 200);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.47; controls.minDistance = 1; controls.maxDistance = 40;
+scene.add(new THREE.HemisphereLight(0xfffaf2, 0xb8a89a, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(-6, 12, 8); scene.add(sun);
+
+const pairs = a => { const o = []; for (let i = 0; i + 1 < a.length; i += 2) o.push([a[i], a[i+1]]); return o; };
+function addLines(polys, color, y = 0.004, opacity = 1){
+  const pos = [];
+  for (const l of polys) for (let i = 0; i + 3 < l.length; i += 2) pos.push(l[i], y, l[i+1], l[i+2], y, l[i+3]);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const m = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity })); scene.add(m); return m;
+}
+// 地墊（base.field[0]）＋ 牆內地面
+{ const shape = new THREE.Shape(pairs(D.geo.wall).map(([x,y]) => new THREE.Vector2(x, y)));
+  const g = new THREE.ShapeGeometry(shape); g.rotateX(Math.PI / 2);
+  scene.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color:'#e9dccd', roughness:1, side:THREE.DoubleSide })));
+  const s2 = new THREE.Shape(pairs(D.geo.field[0]).map(([x,y]) => new THREE.Vector2(x, y)));
+  const g2 = new THREE.ShapeGeometry(s2); g2.rotateX(Math.PI / 2); g2.translate(0, 0.001, 0);
+  scene.add(new THREE.Mesh(g2, new THREE.MeshStandardMaterial({ color:C.mat, roughness:1, side:THREE.DoubleSide }))); }
+addLines([D.geo.wall], '#a89383');
+addLines(D.geo.rows, C.line, 0.003, 0.8);
+addLines(D.geo.mid, '#cdb9a6', 0.003);
+addLines(D.geo.stage, C.stage, 0.004);
+addLines([D.geo.field[1]], '#d8c6b4', 0.003);
+
+// ---------- 立體舞台：甲舞台（下段 11 階、台前平台、上段 5 階、主台面）、伸展台、中央平台、主 LED 牆 ----------
+// 外框與高度取自 entry-animation-v3.1 的 3D 模型頁（diorama.html 的 SOLIDS），存成 stage.json；每一級從地面拉到頂面，上一級疊在下一級上
+const STAGE = await fetch('stage.json').then(r => r.ok ? r.json() : null).catch(() => null);
+const stageSolids = [];
+if (STAGE) {
+  const SC = { top:'#f2ebe4', side:'#c9b6a6', step1:'#cfa77d', step2:'#c39b71', stepSide:'#8f6d50', pad:'#c8473a', led:'#3a393f' };
+  const mats = {}, M = (top, side) => mats[top + side] ||= [new THREE.MeshStandardMaterial({ color:top, roughness:.85 }), new THREE.MeshStandardMaterial({ color:side, roughness:.9 })];
+  const counter = {};
+  for (const o of STAGE.solids) {
+    const pts = []; for (let i = 0; i + 1 < o.p.length; i += 2) pts.push([o.p[i], o.p[i+1]]);
+    stageSolids.push({ k:o.k, top:o.top, pts, bb:[Math.min(...pts.map(q => q[0])), Math.min(...pts.map(q => q[1])), Math.max(...pts.map(q => q[0])), Math.max(...pts.map(q => q[1]))] });
+    const n = counter[o.k] = (counter[o.k] || 0) + 1;
+    let y0 = 0, y1 = o.top, mm;
+    if (o.k === 'led') { mm = M(SC.led, '#2c2b30');
+      if (o.top > 1.3 && o.top < 1.4) y0 = 0.147;          // 主 LED 牆：立在主台面上
+      else if (o.top > 1.2 && o.top < 1.3) y0 = 0.38; }     // 側螢幕：腳撐起來
+    else if (o.k === 'pad') mm = M(SC.pad, '#93342b');
+    else if (['landing', 'main', 'ramp', 'masters'].includes(o.k) || o.k === 'ring' && o.top >= 0.12 && o.top < 0.125) mm = M(SC.top, SC.side);
+    else mm = M(n % 2 ? SC.step1 : SC.step2, SC.stepSide);
+    const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, -y)));
+    const g = new THREE.ExtrudeGeometry(sh, { depth:y1 - y0, bevelEnabled:false, curveSegments:1 }); g.rotateX(-Math.PI / 2); g.translate(0, y0, 0);
+    const mesh = new THREE.Mesh(g, mm); scene.add(mesh);
+  }
+  // 法師區座位（線稿小圓＝一席）：深色座椅，面向甲舞台（−X）；東段伸展台與法師區圓台只有線稿，台高推測
+  if (STAGE.chairs) { const S = 1 / 7.604, mat = new THREE.MeshStandardMaterial({ color:'#7a3b2e', roughness:.8 }), m4 = new THREE.Matrix4();
+    for (const g of [new THREE.BoxGeometry(.46 * S, .45 * S, .46 * S).translate(0, .225 * S, 0), new THREE.BoxGeometry(.08 * S, .5 * S, .46 * S).translate(.2 * S, .7 * S, 0)]) {
+      const cm = new THREE.InstancedMesh(g, mat, STAGE.chairs.length);
+      STAGE.chairs.forEach(([x, y], i) => cm.setMatrixAt(i, m4.makeTranslation(x, 0, y))); cm.instanceMatrix.needsUpdate = true; scene.add(cm); } }
+  // LED 牆面：朝東的那一面貼一層暖色漸層（示意，沒有內容）
+  const cv = document.createElement('canvas'); cv.width = 4; cv.height = 64; const cx = cv.getContext('2d'), gr = cx.createLinearGradient(0, 0, 0, 64);
+  gr.addColorStop(0, '#f2b26b'); gr.addColorStop(.55, '#d9776a'); gr.addColorStop(1, '#7d5a8c'); cx.fillStyle = gr; cx.fillRect(0, 0, 4, 64);
+  const ledTex = new THREE.CanvasTexture(cv);
+  for (const wall of STAGE.solids.filter(o => o.k === 'led' && o.top > 1.2 && o.top < 1.4)) { const pts = []; for (let i = 0; i + 1 < wall.p.length; i += 2) pts.push([wall.p[i], wall.p[i+1]]);
+    const half = pts.length / 2, face = pts.slice(0, half);   // 前半是靠舞台那一側（半徑較小）的弧
+    const main = wall.top > 1.3, pos = [], uv = [], y0 = main ? 0.167 : 0.4, y1 = main ? 1.367 : 1.25;
+    for (let i = 0; i + 1 < face.length; i++) { const a = face[i], b = face[i+1];
+      pos.push(a[0] + 0.012, y0, a[1], b[0] + 0.012, y1, b[1], b[0] + 0.012, y0, b[1], a[0] + 0.012, y0, a[1], a[0] + 0.012, y1, a[1], b[0] + 0.012, y1, b[1]);
+      uv.push(0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0); }
+    const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); fg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    scene.add(new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ map:ledTex, side:THREE.DoubleSide }))); }
+}
+// 小人腳下的高度：在伸展台、中央平台、舞台上就站在那一級的頂面
+const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+const stageTopAt = (x, y) => { let h = 0; for (const o of stageSolids) { if (o.k === 'led' || o.top <= h) continue; const b = o.bb; if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue; if (pip(x, y, o.pts)) h = o.top; } return h; };
+// 參考格：西半場每一格一個點（台南的 A/B 座位顏色深一點）
+const cellMesh = (() => {
+  const geo = new THREE.CircleGeometry(0.018, 8); geo.rotateX(-Math.PI / 2);
+  const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color:0xffffff }), D.geo.cells.length);
+  const mt = new THREE.Matrix4(), col = new THREE.Color();
+  D.geo.cells.forEach((c, i) => { mt.makeTranslation(c[1], 0.005, c[2]); m.setMatrixAt(i, mt); m.setColorAt(i, col.set(c[3] ? '#bfa995' : '#ddd0c3')); });
+  scene.add(m); return m; })();
+// 東半場（東一／東二）：只有基本隊形的格位，畫淡一點
+const EAST = new Map(D.geo.east.map(c => [c[0], { X:c[1], Y:c[2], zone:c[3] }]));
+const eastMesh = (() => { const geo = new THREE.CircleGeometry(0.016, 8); geo.rotateX(-Math.PI / 2);
+  const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color:'#e6dbcf' }), D.geo.east.length), mt = new THREE.Matrix4();
+  D.geo.east.forEach((c, i) => { mt.makeTranslation(c[1], 0.005, c[2]); m.setMatrixAt(i, mt); }); scene.add(m); return m; })();
+const baseDots = [cellMesh, eastMesh];
+const homeMark = (() => { const ring = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.075, 28), new THREE.MeshBasicMaterial({ color:C.coral, side:THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.visible = false; scene.add(ring);
+  const el = document.createElement('div'); el.className = 'stop on'; const tag = new CSS2DObject(el); ring.add(tag); return { ring, el }; })();
+for (const l of D.geo.labels) {
+  const el = document.createElement('div'); el.className = 'lbl big'; el.textContent = l.s;
+  const o = new CSS2DObject(el); o.position.set(l.X, 0.05, l.Y); scene.add(o);
+}
+
+// ---------- 地標（照 dome-app src/lib/flowMarker.ts ＋ flowMarkerCanvas.ts 的色票與畫法） ----------
+const SCENE_STYLE = {
+  '00':{c:'#FDD100',s:'',sc:'#ffffff'}, '01':{c:'#BE6C50',s:'',sc:'#ffffff'}, '02':{c:'#0B954B',s:'千',sc:'#FDD100'},
+  '03':{c:'#EF8641',s:'',sc:'#ffffff'}, '04':{c:'#80CEF3',s:'思',sc:'#F28A32'}, '05-1':{c:'#ACCE22',s:'dharma-ship',sc:'#ffffff'},
+  '05-2':{c:'#ACCE22',s:'dharma-ship',sc:'#ffffff'}, '06':{c:'#F19EA8',s:'四',sc:'#ffffff'}, '07':{c:'#FDD100',s:'ship',sc:'#ffffff'},
+  '08':{c:'#A6ADD6',s:'book',sc:'#ffffff'}, '09':{c:'#0061AE',s:'文',sc:'#ffffff'}, '10-1':{c:'#4F9DA8',s:'globe',sc:'#ffffff'},
+  '10-2':{c:'#4F9DA8',s:'globe',sc:'#ffffff'}, '11':{c:'#BE6C50',s:'',sc:'#ffffff'} };
+const styleOf = code => SCENE_STYLE[code] || SCENE_STYLE[String(code).split('-')[0]] || null;
+const RING_C = { B:'#087FB9', W:'#FFFFFF' }, CORE_C = { R:'#E94B35', G:'#78BF3F' };
+const LM_R = 0.048;                 // 地標半徑（平面單位，約 0.37 m；示意）
+const texCache = new Map();
+function markerTexture(code, core, ring){
+  const key = `${code}|${core || ''}|${ring || ''}`; if (texCache.has(key)) return texCache.get(key);
+  const st = styleOf(code), N = 128, cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const g = cv.getContext('2d'), x = N/2, y = N/2, R = N*0.47, u = R/18, ringC = RING_C[ring], coreC = CORE_C[core];
+  const ticks = (r0, r1, sq) => { g.strokeStyle = '#ffffff'; g.lineWidth = u*1.5;
+    for (let i = 0; i < 8; i++) { const a = Math.PI*2*i/8, e = sq ? Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) : 1;
+      g.beginPath(); g.moveTo(x + Math.cos(a)*r0, y + Math.sin(a)*r0); g.lineTo(x + Math.cos(a)*r1/e, y + Math.sin(a)*r1/e); g.stroke(); } };
+  const disc = (r, c, edge) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, Math.PI*2); g.fill();
+    if (edge) { g.strokeStyle = 'rgba(60,80,95,.22)'; g.lineWidth = u; g.stroke(); } };
+  if (!st) { disc(R*0.8, '#fffdf9'); g.strokeStyle = '#a8461f'; g.lineWidth = R*0.2; g.beginPath(); g.arc(x, y, R*0.65, 0, Math.PI*2); g.stroke(); }
+  else if (code === '00') {           // 基本隊形：方形
+    const h = R*0.98; g.fillStyle = st.c; g.fillRect(x-h, y-h, h*2, h*2); ticks(h*0.74, h, true);
+    if (ringC) disc(h*0.74, ringC, ring === 'W'); if (coreC) disc(h*0.5, coreC);
+  } else {
+    disc(R, st.c); ticks(R*0.72, R);
+    if (ringC) disc(R*0.7, ringC, ring === 'W'); if (coreC) disc(R*0.43, coreC);
+    g.save(); g.strokeStyle = g.fillStyle = st.sc; g.lineCap = g.lineJoin = 'round';
+    if (st.s === 'globe') { const r = R*0.27; g.lineWidth = u*1.25; g.beginPath(); g.arc(x, y, r, 0, Math.PI*2); g.stroke();
+      g.beginPath(); g.ellipse(x, y, r*0.48, r, 0, 0, Math.PI*2); g.stroke(); g.beginPath(); g.moveTo(x-r, y); g.lineTo(x+r, y); g.stroke(); }
+    else if (st.s === 'dharma-ship') { const k = R*0.31; g.lineWidth = u*2.8; g.beginPath(); g.moveTo(x-k*0.72, y-k*0.86); g.lineTo(x-k*0.72, y+k*0.72); g.lineTo(x+k*0.76, y+k*0.72); g.stroke();
+      g.beginPath(); g.arc(x+k*0.28, y-k*0.46, k*0.43, 0, Math.PI*2); g.stroke(); }
+    else if (st.s === 'ship') { const k = R*0.31; g.beginPath(); g.moveTo(x-k*0.34, y-k); g.lineTo(x+k*0.18, y-k*0.72); g.lineTo(x+k*0.18, y+k*0.12); g.lineTo(x+k*0.92, y-k*0.02);
+      g.lineTo(x+k*0.82, y+k*0.44); g.quadraticCurveTo(x, y+k*1.04, x-k*0.82, y+k*0.44); g.lineTo(x-k*0.92, y-k*0.02); g.lineTo(x-k*0.34, y+k*0.12); g.closePath(); g.fill(); }
+    else if (st.s === 'book') { const k = R*0.3; g.lineWidth = u*1.45; g.beginPath(); g.moveTo(x, y-k*0.55); g.quadraticCurveTo(x-k*0.45, y-k*0.9, x-k, y-k*0.72); g.lineTo(x-k, y+k*0.62);
+      g.quadraticCurveTo(x-k*0.45, y+k*0.42, x, y+k*0.76); g.quadraticCurveTo(x+k*0.45, y+k*0.42, x+k, y+k*0.62); g.lineTo(x+k, y-k*0.72); g.quadraticCurveTo(x+k*0.45, y-k*0.9, x, y-k*0.55); g.lineTo(x, y+k*0.76); g.stroke(); }
+    else if (st.s) { g.font = `800 ${u*10}px "Noto Sans TC",system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(st.s, x, y+0.5); }
+    else if (ringC || coreC) { g.beginPath(); g.arc(x, y, R*0.16, 0, Math.PI*2); g.fill(); }
+    g.restore();
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; texCache.set(key, t); return t;
+}
+const lmGeo = (() => { const g = new THREE.PlaneGeometry(LM_R*2, LM_R*2); g.rotateX(-Math.PI/2); return g; })();
+const lmMat = tex => new THREE.MeshBasicMaterial({ map:tex, transparent:true, alphaTest:0.05, depthWrite:false });
+// 每一幕一層：西一座位用 dome-app 10/22 的全場隊形（db.ground）；只有 8/2 鏡像的座位，地上也用鏡像同一版的隊形
+const layers = new Map();
+function landmarkLayer(src, code){
+  const key = `${src}|${code}`; if (layers.has(key)) return layers.get(key);
+  const o = F && (src === 'mirror' ? F.mirror.pos[code] : F.db.ground[code]);
+  let grp = null;
+  if (o) {
+    const p = dec(o); grp = new THREE.Group(); const by = new Map();
+    for (let i = 0; i < p.xs.length; i++) { if (Number.isNaN(p.xs[i])) continue; const c = p.cr[i]; if (!by.has(c)) by.set(c, []); by.get(c).push(i); }
+    const mt = new THREE.Matrix4();
+    for (const [c, arr] of by) { const [core, ring] = CR(+c);
+      const im = new THREE.InstancedMesh(lmGeo, lmMat(markerTexture(code, core, ring)), arr.length);
+      arr.forEach((i, n) => { mt.makeTranslation(p.xs[i], 0.006, p.ys[i]); im.setMatrixAt(n, mt); }); im.renderOrder = 1; grp.add(im); }
+    grp.visible = false; scene.add(grp);
+  }
+  const L = { grp, stat: src === 'db' ? D.meta.formation?.ground?.[code] : null }; layers.set(key, L); return L;
+}
+// 自己這一段的地標（核心色、外環色取自走位資料），疊在全場那層上面、外面加一圈珊瑚色
+const own = (() => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(LM_R*2.2, LM_R*2.2).rotateX(-Math.PI/2), lmMat(markerTexture('00')));
+  m.position.y = 0.009; m.renderOrder = 2;
+  const halo = new THREE.Mesh(new THREE.RingGeometry(LM_R*1.2, LM_R*1.45, 32).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({ color:C.coral, transparent:true, opacity:.9, depthWrite:false }));
+  halo.position.y = 0.008; scene.add(m, halo); m.visible = halo.visible = false; return { m, halo, key:'' };
+})();
+let shownLayer = null;
+function showScene(seg){
+  const src = J.src || 'db', L = landmarkLayer(src, seg.code);
+  if (shownLayer && shownLayer !== L.grp) shownLayer.visible = false;
+  if (L.grp) { L.grp.visible = true; shownLayer = L.grp; } else shownLayer = null;
+  baseDots.forEach(b => b.visible = !L.grp);          // 有這一幕的地標時，地上只留地標
+  const key = `${seg.code}|${seg.coreCode || ''}|${seg.ringCode || ''}`;
+  if (own.key !== key) { own.m.material.map = markerTexture(seg.code, seg.coreCode, seg.ringCode); own.m.material.needsUpdate = true; own.key = key; }
+  own.m.position.x = own.halo.position.x = seg.X; own.m.position.z = own.halo.position.z = seg.Y; own.m.visible = own.halo.visible = true;
+  $('#lm-note').textContent = !L.grp ? '這一幕沒有全場隊形資料，地上只畫你自己的那一枚。'
+    : src === 'mirror' ? '地上的隊形和你的位置都來自 8/2 的上游鏡像。'
+    : L.stat?.none ? `地上是這一幕的全場隊形（dome-app 10/22）。有 ${L.stat.none} 個位置在 8/2 之後改過，看不到核心、外環色，只畫隊形色。`
+    : '地上是這一幕的全場隊形（dome-app 10/22）。';
+}
+
+// ---------- 小人（照 entry-animation-v3.1 diorama 的大頭 chibi 比例，單一個、放大 K 倍好認） ----------
+const FIG = { legL:0.044, legR:0.0066, hipX:0.0076, bodyR:0.0145, bodyLen:0.026, bodyY:0.066, armR:0.0045, armL:0.033, armX:0.0175, shoulderY:0.087,
+  headR:0.028, headY:0.112, headSX:0.80, headSZ:0.9, bandY:0.071, bandH:0.015, shadowR:0.03 };
+const K = 2.6;
+const fig = (() => {
+  const g = new THREE.Group(), inner = new THREE.Group(); inner.scale.setScalar(K); g.add(inner);
+  const mat = c => new THREE.MeshStandardMaterial({ color:c, roughness:.78 });
+  const coat = mat(C.blueCoat), pants = mat('#5d524c'), skin = mat('#efcfb5'), hairM = mat('#3b2a22'), bandM = mat(C.coral);
+  const limb = (r0, r1, len, m, x, y) => { const piv = new THREE.Group(); piv.position.set(x, y, 0);
+    const geo = new THREE.CylinderGeometry(r0, r1, len, 8, 1); geo.translate(0, -len / 2, 0); piv.add(new THREE.Mesh(geo, m)); inner.add(piv); return piv; };
+  const legL = limb(FIG.legR*0.92, FIG.legR, FIG.legL, pants, FIG.hipX, FIG.legL), legR = limb(FIG.legR*0.92, FIG.legR, FIG.legL, pants, -FIG.hipX, FIG.legL);
+  const armL = limb(FIG.armR, FIG.armR*0.9, FIG.armL, coat, FIG.armX, FIG.shoulderY), armR = limb(FIG.armR, FIG.armR*0.9, FIG.armL, coat, -FIG.armX, FIG.shoulderY);
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(FIG.bodyR, FIG.bodyLen, 4, 10), coat); body.position.y = FIG.bodyY; inner.add(body);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(FIG.bodyR+0.0022, FIG.bodyR+0.0022, FIG.bandH, 14, 1, true), bandM); band.position.y = FIG.bandY; inner.add(band);
+  const hg = new THREE.SphereGeometry(FIG.headR, 16, 12); hg.scale(FIG.headSX, 1, FIG.headSZ);
+  const head = new THREE.Mesh(hg, skin); head.position.y = FIG.headY; inner.add(head);
+  const hr = new THREE.SphereGeometry(FIG.headR*1.07, 16, 6, 0, Math.PI*2, 0, Math.PI*0.52); hr.scale(FIG.headSX, 1, FIG.headSZ); hr.rotateX(-0.28); hr.translate(0, 0.002, -0.003);
+  const hair = new THREE.Mesh(hr, hairM); hair.position.y = FIG.headY; inner.add(hair);
+  // Q 版女生（依座位，見 load 的性別規則）：及肩後髮、頭頂髮髻、大眼睛、腮紅、及膝裙
+  const girl = new THREE.Group(); inner.add(girl);   // 女生才顯示的部分
+  const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); girl.add(o); return o; };
+  const back = new THREE.CapsuleGeometry(0.0195, 0.022, 4, 12); back.scale(0.95, 1, 0.55); add(back, hairM, 0, FIG.headY - 0.014, -0.012);
+  add(new THREE.SphereGeometry(0.0115, 12, 10), hairM, 0, FIG.headY + 0.024, -0.016);
+  const fr = new THREE.SphereGeometry(FIG.headR*1.065, 16, 6, 0, Math.PI, 0, Math.PI*0.40); fr.scale(FIG.headSX, 1, FIG.headSZ); fr.rotateX(0.1); add(fr, hairM, 0, FIG.headY, 0); // 瀏海
+  const eyeM = new THREE.MeshBasicMaterial({ color:0x2a1d18 }), hiM = new THREE.MeshBasicMaterial({ color:0xffffff }), chkM = new THREE.MeshBasicMaterial({ color:0xf3a39a, transparent:true, opacity:.75 });
+  for (const sx of [-1, 1]) {
+    const eg = new THREE.SphereGeometry(0.0042, 10, 8); eg.scale(0.85, 1.15, 0.45); add(eg, eyeM, sx * 0.0088, FIG.headY - 0.002, 0.0226);
+    add(new THREE.SphereGeometry(0.0013, 6, 5), hiM, sx * 0.0088 + 0.0012, FIG.headY + 0.0012, 0.0243);
+    const cg = new THREE.CircleGeometry(0.0034, 12); add(cg, chkM, sx * 0.0128, FIG.headY - 0.0095, 0.0199).rotation.y = sx * 0.55;
+  }
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(FIG.bodyR + 0.0015, 0.0235, 0.03, 16), coat); skirt.position.y = 0.05; girl.add(skirt);
+  const sh = new THREE.Mesh(new THREE.CircleGeometry(FIG.shadowR, 16), new THREE.MeshBasicMaterial({ color:0x2a201b, transparent:true, opacity:.25, depthWrite:false }));
+  sh.rotation.x = -Math.PI / 2; sh.position.y = 0.002; inner.add(sh);
+  const tagEl = document.createElement('div'); tagEl.className = 'stop on'; const tag = new CSS2DObject(tagEl); tag.position.y = 0.17 * K; g.add(tag);
+  scene.add(g);
+  return { g, inner, legL, legR, armL, armR, coat, girl, tagEl, ph:0, yaw:0 };
+})();
+const STAGE_YAW = Math.atan2(-1, 0);   // 臉朝 −X（甲舞台）
+fig.yaw = STAGE_YAW;
+function poseFig(gait, dt){
+  fig.ph = (fig.ph + dt * Math.PI * 2 * 2.0 * gait) % (Math.PI * 2);
+  const sw = Math.sin(fig.ph), leg = 0.55 * gait * sw, arm = 0.45 * gait * sw;
+  fig.legL.rotation.x = leg; fig.legR.rotation.x = -leg; fig.armL.rotation.x = -arm; fig.armR.rotation.x = arm;
+  fig.inner.position.y = Math.abs(sw) * 0.006 * gait * K;
+}
+
+// ---------- 軌跡 ----------
+let J = null;           // 目前座位的資料
+let tl = [];            // 時間軸：每段 {i, t0, tMove, tEnd, from, to}
+let T = 0, TEND = 0, TFIN = 0, playing = true, speed = 1;
+const pathGroup = new THREE.Group(); scene.add(pathGroup);
+const WALK = 4.0;       // 動畫步速（公尺／秒，約實際 3 倍，示意）
+// &pov=1 第一人稱：鏡頭放在小人眼睛的高度，看前進方向；走完再拉到鳥瞰看整條路線
+// &pov=chase 跟隨：鏡頭跟在小人背後偏上，看得到人在走
+const POVQ = new URL(location.href).searchParams.get('pov'), POV = POVQ === '1' || POVQ === 'chase', CHASE = POVQ === 'chase';
+const POV_EYE = +(new URL(location.href).searchParams.get('eye') ?? 0.26), POV_FOV = CHASE ? 50 : 62;
+if (POV) { camera.fov = POV_FOV; camera.updateProjectionMatrix(); }
+const povBeacon = (() => { const g = new THREE.Group(); // 第一人稱時標出這一段要走到哪：地上光圈＋一根半透明光柱
+  const m = new THREE.MeshBasicMaterial({ color:C.coral, transparent:true, opacity:.38, depthWrite:false });
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 12, 1, true), m); col.position.y = 0.25; g.add(col);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.068, 32), new THREE.MeshBasicMaterial({ color:C.coral, transparent:true, opacity:.9, depthWrite:false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.006; g.add(ring); g.visible = false; scene.add(g); return g; })();
+const CAP_SHIFT = +(new URL(location.href).searchParams.get('shift') ?? 0.2); // cap=tc 時鏡頭往前看多遠（相對鏡頭到地面目標的水平距離）
+const DWELL = 1.1, DWELL0 = 0.6, FINALE = 3, FINALE_DRAW = 4.5; // FINALE：走完最後一段後，大字顯示整場總距離的秒數（邊走邊畫版多留一點時間鳥瞰）
+// 邊走邊畫：路徑不先畫出來，小人走到哪畫到哪，走完才看到完整路徑並切到鳥瞰（網址加 ?draw=1）
+let DRAW = new URL(location.href).searchParams.get('draw') === '1';
+const lerpColor = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
+
+function ribbon(a, b, w, y, color){
+  const dx = b[0]-a[0], dz = b[1]-a[1], L = Math.hypot(dx, dz); if (L < 1e-6) return null;
+  const nx = -dz / L * w / 2, nz = dx / L * w / 2;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([a[0]+nx,y,a[1]+nz, a[0]-nx,y,a[1]-nz, b[0]+nx,y,b[1]+nz, b[0]-nx,y,b[1]-nz], 3));
+  g.setIndex([0,2,1, 1,2,3]);
+  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, side:THREE.DoubleSide, transparent:true, opacity:.9, depthWrite:false }));
+}
+function clearGroup(g){ for (const o of [...g.children]) { g.remove(o); o.traverse?.(x => { x.geometry?.dispose(); x.material?.dispose?.(); if (x.element) x.element.remove(); }); } }
+
+function load(seatId, data){
+  J = { seat: seatId, ...data }; curI = -1; bigI = -1;
+  clearGroup(pathGroup);
+  const segs = J.segs, pts = segs.map(s => [s.X, s.Y]);
+  // 地上的線：每一次換位一條，依先後由珊瑚色漸變到藍綠
+  const moves = segs.map((s, i) => i && Math.hypot(pts[i][0]-pts[i-1][0], pts[i][1]-pts[i-1][1]) > 1e-4 ? i : -1).filter(i => i > 0);
+  J.ribbons = {}; J.cones = {};
+  moves.forEach((i, k) => { const col = lerpColor(C.coral, C.teal, moves.length > 1 ? k / (moves.length - 1) : 0);
+    const r = ribbon(pts[i-1], pts[i], 0.035, 0.012 + k * 0.0004, col); if (!r) return; r.userData.base = col.clone(); r.userData.a = pts[i-1]; r.userData.b = pts[i]; pathGroup.add(r); J.ribbons[i] = r;
+    // 中點箭頭
+    const a = pts[i-1], b = pts[i], cone = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.08, 10), new THREE.MeshBasicMaterial({ color:col }));
+    cone.position.set((a[0]+b[0])/2, 0.03, (a[1]+b[1])/2); cone.rotation.set(Math.PI/2, 0, 0);
+    cone.rotation.z = -Math.atan2(b[0]-a[0], b[1]-a[1]); cone.rotateX(0); cone.lookAt(b[0], 0.03, b[1]); cone.rotateX(Math.PI/2); pathGroup.add(cone); J.cones[i] = cone; });
+  // 停留點：同一個位置的段合併成一個標籤（例如「2·3」）
+  const stops = [];
+  segs.forEach((s, i) => { const last = stops[stops.length-1];
+    const same = stops.find(p => Math.hypot(p.X - s.X, p.Y - s.Y) < 0.02);
+    if (same) same.seqs.push(s.seq); else stops.push({ X:s.X, Y:s.Y, seqs:[s.seq] }); });
+  J.stopEls = [];
+  for (const p of stops) {
+    const el = document.createElement('div'); el.className = 'stop' + (p.seqs.includes(1) ? ' home' : '');
+    el.textContent = p.seqs.length > 4 ? p.seqs.slice(0, 4).join('·') + '…' : p.seqs.join('·'); el.title = '第 ' + p.seqs.join('、') + ' 段';
+    const o = new CSS2DObject(el); o.position.set(p.X, 0.02, p.Y); pathGroup.add(o);
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.04, 20), new THREE.MeshBasicMaterial({ color: p.seqs.includes(1) ? C.teal : C.ink }));
+    dot.rotation.x = -Math.PI / 2; dot.position.set(p.X, 0.014, p.Y); pathGroup.add(dot);
+    J.stopEls.push({ el, seqs:p.seqs, objs:[o, dot], idx: segs.map((s, j) => p.seqs.includes(s.seq) ? j : -1).filter(j => j >= 0) });
+  }
+  // 時間軸
+  tl = []; let t = 0;
+  segs.forEach((s, i) => { const from = i ? pts[i-1] : pts[0], to = pts[i];
+    const L = Math.hypot(to[0]-from[0], to[1]-from[1]) * MPU, dur = i && L > 0.05 ? Math.max(s.m, L) / WALK : 0;
+    const t0 = t; t += dur; const tMove = t; t += s.m > 0 || i === 0 ? DWELL : DWELL0; tl.push({ i, t0, tMove, tEnd:t, from, to }); });
+  TFIN = t; TEND = t + (DRAW ? FINALE_DRAW : FINALE); T = 0; playing = true; $('#play').textContent = '⏸ 暫停';
+  // 衣色：有入場資料用資料；沒有就照排號規則：{3k-2,3k-1,3k}-{num}，k 為奇數穿白衣（1–3、7–9、13–15 排…），偶數穿藍衣
+  const c = J.src === 'db' ? CELL.get(seatId) : null, rowM = String(seatId).replace(/^[東西]\S*\s*/, '').match(/^(\d+)-\d+$/);
+  const white = c && c.costume ? c.costume === '白' : rowM ? Math.ceil(+rowM[1] / 3) % 2 === 1 : false;
+  fig.coat.color.set(white ? C.cream : C.blueCoat);
+  // 性別：同一個 k，k = 1、2、17、18（1–6、49–54 排）是男生，其他是女生
+  const kk = rowM ? Math.ceil(+rowM[1] / 3) : 0; fig.girl.visible = ![1, 2, 17, 18].includes(kk);
+  // 面板
+  $('#total').hidden = false; $('#ctl').hidden = false;
+  $('#seattag-id').textContent = /^[東西]/.test(seatId) ? seatId : '西 ' + seatId;
+  $('#mini-seat').textContent = /^[東西]/.test(seatId) ? seatId : '西 ' + seatId; $('#mini-m').textContent = J.totalM.toFixed(1); $('#mini-n').textContent = J.moves; $('#mini-warn').hidden = J.src !== 'mirror';
+  $('#t-m').textContent = J.totalM.toFixed(1); $('#t-n').textContent = J.moves; $('#t-sub').textContent = `次，共 ${segs.length} 段`;
+  let cum = 0;
+  $('#segs').innerHTML = segs.map((s, i) => { cum += s.m;
+    const mv = i === 0 ? '起點' : s.m > 0 ? `往${esc(s.dir)} · ${s.radial ? esc(s.radial) + ' · ' : ''}累計 ${cum.toFixed(1)} m` : '原地';
+    const warn = s.approx ? ' <span class="warn">僅供概估</span>' : s.note ? ` <span class="warn">${esc(s.note)}</span>` : '';
+    return `<li data-i="${i}"><span class="n">${s.seq}</span><span class="nm">${esc(s.name)} <small style="color:var(--muted)">${esc(s.code)}</small></span>
+      <span class="m${s.m > 0 ? '' : ' zero'}">${i === 0 ? '' : s.m.toFixed(1) + ' m'}</span>
+      <span class="sub">${s.cell ? `參考格 ${esc(s.cell)} ${s.offset && s.offset !== '就在這一格' ? '· ' + esc(s.offset) + ' ' : ''}· ` : ''}${mv}${warn}</span></li>`; }).join('');
+  for (const b of document.querySelectorAll('#samples button')) b.setAttribute('aria-pressed', b.dataset.seat === seatId);
+  $('#seat').value = seatId;
+  const u = new URL(location.href); u.searchParams.set('seat', seatId); history.replaceState(null, '', u);
+  frameAll();
+}
+
+function frameAll(){
+  const xs = J.segs.map(s => s.X), ys = J.segs.map(s => s.Y);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1.5);
+  // 鏡頭在小人身後（法師區那一側）往甲舞台看
+  controls.target.set(cx - 0.3, 0, cz); camera.position.set(cx + span * 0.95 + 1.2, span * 0.9 + 1.1, cz + span * 0.45); controls.update();
+}
+
+let curI = -1, bigI = -1;
+const capHd = () => document.body.classList.contains('captl') ? `<div class="hd"><b>${esc(/^[東西]/.test(J.seat) ? J.seat : '西 ' + J.seat)}</b>總距離 ${J.totalM.toFixed(1)} m · 換位 ${J.moves} 次${J.src === 'mirror' ? '<span class="w">8/2 資料，僅供概估</span>' : ''}</div>` : '';
+function setCurrent(i, moving, fin){
+  if (i !== curI) {
+    curI = i; showScene(J.segs[i]);
+    for (const li of document.querySelectorAll('#segs li')) li.classList.toggle('on', +li.dataset.i === i);
+    document.querySelector(`#segs li[data-i="${i}"]`)?.scrollIntoView({ block:'nearest' });
+    for (const s of J.stopEls) s.el.classList.toggle('on', s.seqs.includes(J.segs[i].seq) && i > 0);
+    for (const [k, r] of Object.entries(J.ribbons)) { r.material.color.copy(+k === i ? new THREE.Color(C.ink) : r.userData.base); r.material.opacity = +k <= i ? .95 : .35; }
+  }
+  const s = J.segs[i], cum = J.segs.slice(0, i + 1).reduce((a, x) => a + x.m, 0);
+  fig.tagEl.textContent = `第 ${s.seq} 段`;
+  if (fin) {
+    if (bigI !== 'fin') { bigI = 'fin'; const big = $('#big');
+      big.innerHTML = capHd() + `<div class="scn">走完全場</div><div class="mv fin">總移動距離 <span class="num">${J.totalM.toFixed(1)}</span> m</div><div class="cum">換位 ${J.moves} 次　·　共 ${J.segs.length} 段</div>`;
+      big.classList.remove('pop'); void big.offsetWidth; big.classList.add('pop');
+      for (const r of Object.values(J.ribbons)) { r.material.color.copy(r.userData.base); r.material.opacity = .95; }
+      $('#now').innerHTML = `走完全場　總移動距離 <b>${J.totalM.toFixed(1)} m</b>　· 換位 ${J.moves} 次`; }
+    return;
+  }
+  if (bigI === 'fin') { bigI = -1; curI = -1; }
+  if (i !== bigI) { bigI = i; const big = $('#big');
+    const mv = i === 0 ? '<div class="mv stay">起點：自己的座位</div>' : s.m > 0 ? `<div class="mv">往${esc(s.dir)}走 <span class="num">${s.m.toFixed(1)}</span> m</div>` : '<div class="mv stay">原地不動</div>';
+    big.innerHTML = capHd() + `<div class="scn">第 ${s.seq} 段 →<em>${esc(s.name)}</em></div>${mv}<div class="cum">累計 ${cum.toFixed(1)} / ${J.totalM.toFixed(1)} m${s.core || s.ring ? `　·　地標 ${esc(s.core)}心${esc(s.ring)}環` : ''}</div>`;
+    big.classList.remove('pop'); void big.offsetWidth; big.classList.add('pop'); }
+  $('#now').innerHTML = `第 ${s.seq} 段 <b>${esc(s.name)}</b>　${s.core || s.ring ? `地標 ${esc(s.core)}心${esc(s.ring)}環　` : ''}` + (i === 0 ? '起點：自己的座位' : s.m > 0 ? `${moving ? '正在' : ''}往${esc(s.dir)} ${s.m.toFixed(1)} m` : '原地不動') + `　· 累計 ${cum.toFixed(1)} m`;
+}
+
+// 邊走邊畫：k 是目前這一段，u 是這一段走了幾成（0..1）
+function growRibbon(r, f){
+  const { a, b } = r.userData, w = 0.035, dx = b[0]-a[0], dz = b[1]-a[1], L = Math.hypot(dx, dz), nx = -dz / L * w / 2, nz = dx / L * w / 2;
+  const e = [a[0] + dx * f, a[1] + dz * f], P = r.geometry.attributes.position, y = P.getY(0);
+  P.setXYZ(0, a[0]+nx, y, a[1]+nz); P.setXYZ(1, a[0]-nx, y, a[1]-nz); P.setXYZ(2, e[0]+nx, y, e[1]+nz); P.setXYZ(3, e[0]-nx, y, e[1]-nz); P.needsUpdate = true;
+  r.geometry.computeBoundingSphere(); r.visible = f > 0.002;
+}
+function revealPath(k, u, fin){
+  const all = !DRAW || fin;
+  for (const [key, r] of Object.entries(J.ribbons)) { const i = +key, f = all || i < k ? 1 : i === k ? u : 0;
+    if (r.userData.f !== f) { r.userData.f = f; growRibbon(r, f); }
+    if (J.cones[i]) J.cones[i].visible = f > 0.55; }
+  for (const s of J.stopEls) { const on = all || s.idx.some(j => j < k || (j === k && u >= 0.999)); for (const o of s.objs) o.visible = on; }
+}
+
+function placeAt(t, dt){
+  let k = tl.findIndex(e => t < e.tEnd); if (k < 0) k = tl.length - 1;
+  const e = tl[k], moving = t >= e.t0 && t < e.tMove && e.tMove > e.t0;
+  const u = moving ? (t - e.t0) / (e.tMove - e.t0) : (t < e.t0 ? 0 : 1);
+  const x = e.from[0] + (e.to[0] - e.from[0]) * u, z = e.from[1] + (e.to[1] - e.from[1]) * u;
+  fig.g.position.set(x, stageTopAt(x, z), z);
+  // 臉朝前進方向；停下來也維持最後一次走的方向。還沒走過之前面向甲舞台（平面 −X）
+  { let want = STAGE_YAW;
+    for (let j = k; j >= 0; j--) { const q = tl[j], dx = q.to[0] - q.from[0], dz = q.to[1] - q.from[1];
+      if (q.tMove > q.t0 && Math.hypot(dx, dz) > 1e-4 && (j < k || t >= q.t0)) { want = Math.atan2(dx, dz); break; } }
+    let d = want - fig.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); const lim = Math.max(dt, 1/60) * 7.5; fig.yaw += Math.max(-lim, Math.min(lim, d)); }
+  fig.g.rotation.y = fig.yaw;
+  poseFig(moving && playing ? 1 : 0, dt);
+  if (!moving) { fig.legL.rotation.x = fig.legR.rotation.x = fig.armL.rotation.x = fig.armR.rotation.x = 0; fig.inner.position.y = 0; }
+  const fin = t >= TFIN;
+  setCurrent(e.i, moving, fin);
+  revealPath(k, u, fin);
+  fig.tagEl.style.visibility = DRAW && fin ? 'hidden' : '';
+  fig.g.visible = !(POV && !CHASE && !fin);
+  if (CHASE) fig.tagEl.style.visibility = 'hidden';
+  if (fin || !POV) povBeacon.visible = false;
+  if (POV) { const f = fin ? 40 : POV_FOV; if (Math.abs(camera.fov - f) > 0.01) { camera.fov += (f - camera.fov) * Math.min(1, dt * 2); camera.updateProjectionMatrix(); } }
+  if (POV && !fin) { // 第一人稱：眼睛高度、看前進方向，走路時頭微微上下
+    const fx = Math.sin(fig.yaw), fz = Math.cos(fig.yaw), bob = fig.inner.position.y * 0.6;
+    if (CHASE) { // 背後偏上、看小人前方；鏡頭位置平滑跟上，轉彎不會一下甩過去
+      const cp = new THREE.Vector3(x - fx * 1.0, 0.62, z - fz * 1.0), tg = new THREE.Vector3(x + fx * 0.7, 0.12, z + fz * 0.7);
+      if (!J.chaseInit) { camera.position.copy(cp); controls.target.copy(tg); J.chaseInit = true; }
+      const kk = Math.min(1, Math.max(dt, 1/60) * 4); camera.position.lerp(cp, kk); controls.target.lerp(tg, kk);
+    } else { camera.position.set(x, POV_EYE + bob, z); controls.target.set(x + fx * 1.3, 0.02, z + fz * 1.3); }
+    { const dd = Math.hypot(e.to[0] - x, e.to[1] - z), op = Math.max(0, Math.min(1, (dd - 0.3) / 0.5)); // 快走到時淡掉，不擋畫面
+      povBeacon.visible = moving && op > 0; if (povBeacon.visible) { povBeacon.position.set(e.to[0], 0, e.to[1]); povBeacon.children[0].material.opacity = .38 * op; povBeacon.children[1].material.opacity = .9 * op; } }
+  } else if (fin) { // 走完：鏡頭慢慢拉遠，看整條路線（路線放在畫面下半，上方留給大字）
+    if (!J.ov) { const xs = J.segs.map(s => s.X), ys = J.segs.map(s => s.Y);
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...ys) + Math.max(...ys)) / 2;
+      const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1.5);
+      J.ov = DRAW // 邊走邊畫：從正上方鳥瞰整條路線，甲舞台在畫面上方
+        ? { tg: new THREE.Vector3(cx - span * 0.2 - 0.2, 0, cz), pos: new THREE.Vector3(cx - span * 0.02, span * 2.15 + 2.4, cz + 0.001) }
+        : { tg: new THREE.Vector3(cx - 0.3 - span * 0.45, 0, cz), pos: new THREE.Vector3(cx + span * 1.1 + 1.4, span * 1.15 + 1.4, cz + span * 0.5) }; }
+    const k = Math.min(1, dt * 2); controls.target.lerp(J.ov.tg, k); camera.position.lerp(J.ov.pos, k);
+  } else if ($('#follow').checked) { const tg = new THREE.Vector3(x, 0, z);
+    if (document.body.classList.contains('captc')) { // 大字在正中上方：鏡頭對準小人前方一點，小人落在畫面偏下，路線避開大字框
+      const f = controls.target.clone().sub(camera.position); f.y = 0; const L = f.length(); if (L > 1e-6) tg.addScaledVector(f, CAP_SHIFT); }
+    const d = tg.clone().sub(controls.target).multiplyScalar(Math.min(1, dt * 2.5));
+    controls.target.add(d); camera.position.add(d); }
+}
+
+// ---------- 互動 ----------
+function show(raw){
+  let seat = raw.trim().replace(/\s+/g, '').replace(/[–—－]/g, '-');
+  let side = '';
+  const sm = seat.match(/^(東|西|E|W|R|L)(.*)$/i); if (sm) { side = /^(東|E|R)$/i.test(sm[1]) ? '東' : '西'; seat = sm[2]; }
+  $('#msg').textContent = ''; homeMark.ring.visible = false; own.m.visible = own.halo.visible = false;
+  if (side !== '東' && D.seats[seat]) { load(seat, { src:'db', ...D.seats[seat] }); return; }
+  if (!/^\d+-\d+$/.test(seat)) { $('#msg').textContent = '請輸入「列-排」，例如 5-16；東半場的座位前面加「東」，例如 東 7-34。'; return; }
+  const old = (j, k) => {
+    const ov = Object.entries(F.mirror.override || {}).filter(([, o]) => o.ids.includes(k)).map(([c, o]) => `${c} ${F.mirror.names[c] || ''}改用${o.label}`);
+    return `位置來自 8/2 的上游鏡像（dome-app 只匯入西一）${ov.length ? `，其中 ${ov.join('、')}` : ''}，演出順序照 10/22${F.mirror.skipped.length ? `，少了 ${F.mirror.skipped.map(c => c + ' ' + (F.db.names[c] || '')).join('、')} 這一段` : ''}。之後上游可能還改過，總距離僅供概估。`;
+  };
+  if (side !== '東') {
+    const w = journeyOf('db', 'L|' + seat); if (w) { load(seat, w); return; }
+    const w2 = journeyOf('mirror', 'L|' + seat); if (w2) { load('西 ' + seat, w2); $('#msg').textContent = `西 ${seat} 在${w2.zone}。` + old(w2, 'L|' + seat); return; }
+    if (side === '西') { $('#msg').textContent = `西半場沒有 ${seat} 這個座位，請再確認列和排。`; return; }
+  }
+  const e = journeyOf('mirror', 'R|' + seat);
+  if (e) { load('東 ' + seat, e); $('#msg').textContent = `東 ${seat} 在${e.zone}。` + old(e, 'R|' + seat); return; }
+  $('#msg').textContent = `找不到 ${side}${seat} 這個座位，請再確認列和排；東半場的座位前面加「東」。`;
+}
+$('#samples').innerHTML = [...Object.keys(D.seats), '東 7-34', '東 7-30', '東 7-51'].map(s => `<button type="button" data-seat="${s}">${s}</button>`).join('');
+$('#samples').addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.seat); });
+$('#f').addEventListener('submit', e => { e.preventDefault(); show($('#seat').value); });
+$('#play').addEventListener('click', () => { if (T >= TEND) T = 0; playing = !playing; $('#play').textContent = playing ? '⏸ 暫停' : '▶ 播放'; });
+$('#restart').addEventListener('click', () => { T = 0; playing = true; $('#play').textContent = '⏸ 暫停'; frameAll(); });
+$('#spd').addEventListener('change', e => speed = +e.target.value);
+const fold = on => { document.body.classList.toggle('mini', on); const u = new URL(location.href); on ? u.searchParams.set('panel', '0') : u.searchParams.delete('panel'); history.replaceState(null, '', u); };
+$('#fold').addEventListener('click', () => fold(true));
+$('#unfold').addEventListener('click', () => fold(false));
+$('#draw').checked = DRAW;
+$('#draw').addEventListener('change', e => { DRAW = e.target.checked; const u = new URL(location.href); DRAW ? u.searchParams.set('draw', '1') : u.searchParams.delete('draw'); history.replaceState(null, '', u);
+  if (J) { J.ov = null; TEND = TFIN + (DRAW ? FINALE_DRAW : FINALE); T = 0; playing = true; $('#play').textContent = '⏸ 暫停'; frameAll(); } });
+{ const q = new URL(location.href).searchParams; if (q.get('panel') === '0') document.body.classList.add('mini'); if (q.get('clean') === '1') document.body.classList.add('mini', 'clean'); if (['tl', 'tc'].includes(q.get('cap'))) document.body.classList.add('capbox', 'cap' + q.get('cap')); }
+$('#segs').addEventListener('click', e => { const li = e.target.closest('li'); if (!li) return; const e2 = tl[+li.dataset.i];
+  T = e2.t0; playing = true; $('#play').textContent = '⏸ 暫停'; });
+$('#paste-go').addEventListener('click', () => {
+  try { const d = parseTsv($('#paste').value); const seat = d.segs[0].cell; D.seats[seat] = d; show(seat); }
+  catch (err) { $('#msg').textContent = err.message; }
+});
+controls.addEventListener('start', () => { $('#follow').checked = false; });
+
+function resize(){ const w = innerWidth, h = innerHeight; renderer.setSize(w, h); labelR.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.08);
+  if (J) { if (playing) { T += dt * speed; if (T >= TEND) { T = TEND - 1e-3; playing = false; $('#play').textContent = '▶ 播放'; } } placeAt(T, dt * speed); }
+  controls.update(); renderer.render(scene, camera); labelR.render(scene, camera);
+});
+const want = new URL(location.href).searchParams.get('seat');
+show(want || Object.keys(D.seats)[0]);
+window.__journey = { get T(){ return T; }, TEND: () => TEND, J: () => J, seek: t => { T = t; } };
+</script>
+</body>
